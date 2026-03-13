@@ -1,0 +1,47 @@
+{
+  "project_info": {
+    "project_number": "658050994712",
+    "project_id": "smartwaste-98f9a",
+    "storage_bucket": "smartwaste-98f9a.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:658050994712:android:e5ac73e17d7fefb980a96d",
+        "android_client_info": {
+          "package_name": "com.example.smart_waste_mobile"
+        }
+      },
+      "oauth_client": [
+        {
+          "client_id": "658050994712-855c9f6f7o6sm985lifvvbdc7a3d1d98.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.example.smart_waste_mobile",
+            "certificate_hash": "a428c305a683490ff6f2b74149c609e340a4fabe"
+          }
+        },
+        {
+          "client_id": "658050994712-5fjsg4cbrr3ltcemkqkfibajv4ei2dq0.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
+      "api_key": [
+        {
+          "current_key": "AIzaSyA9m_2Zb4Q0rz6BwxJHhI6QFxuo6Pgmw8s"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": [
+            {
+              "client_id": "658050994712-5fjsg4cbrr3ltcemkqkfibajv4ei2dq0.apps.googleusercontent.com",
+              "client_type": 3
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
