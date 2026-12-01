@@ -33,6 +33,7 @@
 - [Build a release](#-build-a-release)
 - [Security notes](#-security-notes)
 - [Limitations](#-limitations)
+- [License](#-license)
 
 <div align="center">
   <img src="./assets/divider.svg" alt="" width="100%">
@@ -224,6 +225,12 @@ Android release signing uses your own keystore — configure `android/key.proper
 - **Offline is cache-only.** `sqflite` keeps the last known state; writes still require a reachable API.
 - **One backend contract.** The app targets the Express/Mongo API in `smartwaste-portal`; changes there must be mirrored in `portal_api.dart`.
 - **No integration tests.** `test/widget_test.dart` is a smoke test; the portal and backend remain the tested surfaces.
+
+## 📄 License
+
+MIT — see [LICENSE](./LICENSE).
+
+The APK in `releases/` is distributed under the same terms. Firebase, Google Sign-In and the Flutter SDK keep their own licenses.
 
 <br>
 
