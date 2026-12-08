@@ -24,9 +24,10 @@ jobs:
           java-version: '17'
           cache: gradle
 
-      - name: Setup Flutter (stable)
+      - name: Setup Flutter (3.44.9)
         uses: subosito/flutter-action@v2
         with:
+          flutter-version: '3.44.9'
           channel: stable
           cache: true
 
@@ -34,13 +35,13 @@ jobs:
         run: flutter pub get
 
       - name: Run static analysis
-        run: flutter analyze --no-fatal-infos --fatal-warnings
+        run: flutter analyze
 
       - name: Run unit and widget tests
         run: flutter test
 
       - name: Build Android release APK
-        run: flutter build apk --release --android-skip-build-dependency-validation --dart-define=API_BASE_URL=https://smartwaste-backend-5zei.onrender.com/api
+        run: flutter build apk --release --dart-define=API_BASE_URL=https://smartwaste-backend-5zei.onrender.com/api
 
       - name: Stage SmartWasteApp-release.apk
         run: |
