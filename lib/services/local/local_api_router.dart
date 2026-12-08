@@ -23,8 +23,8 @@ class LocalApiRouter {
     Object? body,
   }) async {
     final normalizedMethod = method.toUpperCase();
-    final normalizedPath = path.startsWith('/') ? path : '/$path';
-    final segments = normalizedPath.split('/').where((segment) => segment.isNotEmpty).toList();
+    final parsedUri = Uri.parse(path.startsWith('/') ? path : '/$path');
+    final segments = parsedUri.pathSegments.where((segment) => segment.isNotEmpty).toList();
 
     if (segments.isEmpty) {
       throw ApiException('Not found.', statusCode: 404);
@@ -39,8 +39,35 @@ class LocalApiRouter {
       'hire-requests' => _handleHireRequests(normalizedMethod, segments, headers, body),
       'notifications' => _handleNotifications(normalizedMethod, segments, headers, body),
       'admin-activities' => _handleAdminActivities(normalizedMethod, headers),
+      'locations' => const <dynamic>[],
+      'activity' => {'items': const <dynamic>[], 'total': 0, 'page': 1, 'limit': 25},
+      'worker' => const <dynamic>[],
+      'workers' => _handleWorkerLocal(normalizedMethod, headers, body),
+      'admin' => _handleAdminLocal(segments),
       _ => throw ApiException('Not found.', statusCode: 404),
     };
+  }
+
+  Future<Map<String, dynamic>> _handleWorkerLocal(
+    String method,
+    Map<String, String> headers,
+    Object? body,
+  ) async {
+    final session = await _requireSession(headers);
+    if (method == 'PUT') {
+      final map = _mapBody(body);
+      if (map.containsKey('online')) {
+        return {'user': {...session.user, 'workerOnline': map['online'] == true}};
+      }
+    }
+    return {'ok': true};
+  }
+
+  dynamic _handleAdminLocal(List<String> segments) {
+    if (segments.length >= 2 && segments[1] == 'worker-locations') {
+      return {'workers': const <dynamic>[], 'updatedAt': _nowIso()};
+    }
+    return const <dynamic>[];
   }
 
   Future<dynamic> _handleAuth(
@@ -55,11 +82,15 @@ class LocalApiRouter {
 
     return switch (segments[1]) {
       'login' when method == 'POST' => _login(body),
+      'worker-login' when method == 'POST' => _login(body),
+      'admin-login' when method == 'POST' => _login(body),
       'signup' when method == 'POST' => _signup(body),
+      'complete-signup' when method == 'POST' => _login(body),
       'forgot-password' when method == 'POST' => _forgotPassword(body),
       'reset-password' when method == 'POST' => _resetPassword(body),
       'google' when method == 'POST' => _googleLogin(body),
       'firebase' when method == 'POST' => _firebaseLogin(body),
+      'firebase-login' when method == 'POST' => _firebaseLogin(body),
       'logout' when method == 'POST' => _logout(headers),
       _ => throw ApiException('Not found.', statusCode: 404),
     };

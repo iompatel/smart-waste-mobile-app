@@ -5,23 +5,47 @@ import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/foundation.dart';
 import 'package:google_sign_in/google_sign_in.dart';
 
+import '../../core/config.dart';
 import '../../core/storage/app_storage.dart';
 import '../../models/user.dart';
+import '../../services/api_exception.dart';
 import '../../services/auth_api.dart';
+import '../../services/portal_api.dart';
 
+/// Result of starting citizen signup (either immediately signed in or waiting for email link).
+class SignupResult {
+  const SignupResult({required this.completed, required this.email});
+
+  final bool completed;
+  final String email;
+}
+
+/// Manages Firebase Auth + SmartWaste backend sessions for Citizen, Worker, and Admin roles.
 class AuthController extends ChangeNotifier {
-  AuthController({required AppStorage storage, required AuthApi authApi})
-    : _storage = storage,
-      _authApi = authApi;
+  AuthController({
+    required AppStorage storage,
+    required AuthApi authApi,
+    required PortalApi portalApi,
+  })  : _storage = storage,
+        _authApi = authApi,
+        _portalApi = portalApi;
 
   final AppStorage _storage;
   final AuthApi _authApi;
+  final PortalApi _portalApi;
 
   User? _user;
   String? _token;
+  String? _adminCsrf;
 
   User? get currentUser => _user;
-  bool get isAuthenticated => _token != null && _token!.isNotEmpty && _user != null;
+  bool get isAuthenticated =>
+      _user != null &&
+      ((_token != null && _token!.isNotEmpty) || (_adminCsrf != null && _adminCsrf!.isNotEmpty));
+
+  bool get isCitizen => _user?.role == 'user';
+  bool get isWorker => _user?.role == 'worker';
+  bool get isAdmin => _user?.role == 'admin';
 
   bool needsContactDetails([User? target]) {
     final user = target ?? _user;
@@ -47,12 +71,13 @@ class AuthController extends ChangeNotifier {
         await Firebase.initializeApp();
       }
     } catch (_) {
-      throw Exception('Firebase is not configured. Add Firebase config files and try again.');
+      throw Exception('Firebase is not configured for this build.');
     }
   }
 
   Future<void> restoreSession() async {
     _token = _storage.getToken();
+    _adminCsrf = _storage.getAdminCsrf();
     final rawUser = _storage.getUserJson();
     if (rawUser != null && rawUser.isNotEmpty) {
       try {
@@ -65,32 +90,100 @@ class AuthController extends ChangeNotifier {
     }
   }
 
-  Future<void> login({required String email, required String password}) async {
+  /// Validates the cached session in the background without blocking startup or clearing on Render sleep.
+  Future<void> validateSessionInBackground() async {
+    if (!isAuthenticated) return;
     try {
-      await _ensureFirebase();
-      final credential = await fb_auth.FirebaseAuth.instance.signInWithEmailAndPassword(
-        email: email,
-        password: password,
-      );
-      final firebaseUser = credential.user;
-      if (firebaseUser == null) {
-        throw Exception('Login failed. Try again.');
+      final fresh = await _portalApi.getMe();
+      await setCurrentUser(fresh);
+    } on ApiException catch (e) {
+      if (e.statusCode == 401 || e.statusCode == 403) {
+        await clearLocalSession();
       }
-      final idToken = await firebaseUser.getIdToken();
-      if (idToken == null) {
-        throw Exception('Login failed. Try again.');
-      }
-      final response = await _authApi.firebaseLogin(idToken: idToken);
-      await _persistSession(response);
+    } catch (_) {
+      // Preserve session across offline or cold-start transient failures.
+    }
+  }
+
+  /// Citizen login: tries backend password store first, then Firebase Email/Password -> `/auth/firebase-login`.
+  Future<void> login({required String email, required String password}) async {
+    final cleanEmail = email.trim();
+    try {
+      final response = await _authApi.login(email: cleanEmail, password: password);
+      await _persistSession(response, isAdmin: false);
       notifyListeners();
       return;
-    } catch (_) {
-      // Fallback to backend login for demo/local accounts or when Firebase tokens are rejected.
+    } on ApiException catch (e) {
+      if (e.statusCode != 401 || AppConfig.useLocalBackend) {
+        rethrow;
+      }
     }
 
-    final response = await _authApi.login(email: email, password: password);
-    await _persistSession(response);
+    await _ensureFirebase();
+    fb_auth.UserCredential credential;
+    try {
+      credential = await fb_auth.FirebaseAuth.instance.signInWithEmailAndPassword(
+        email: cleanEmail,
+        password: password,
+      );
+    } on fb_auth.FirebaseAuthException catch (e) {
+      if (e.code == 'too-many-requests') {
+        throw Exception('Too many failed attempts. Reset your password or wait before trying again.');
+      }
+      throw Exception('Invalid email or password.');
+    }
+
+    final firebaseUser = credential.user;
+    if (firebaseUser == null) {
+      throw Exception('Sign-in failed. Please try again.');
+    }
+    final idToken = await firebaseUser.getIdToken();
+    if (idToken == null || idToken.isEmpty) {
+      throw Exception('Sign-in failed. Please try again.');
+    }
+    final response = await _authApi.firebaseLogin(idToken: idToken);
+    await _persistSession(response, isAdmin: false);
     notifyListeners();
+  }
+
+  /// Field Worker login accepting Email or numeric Operative ID + password.
+  Future<void> workerLogin({required String identifier, required String password}) async {
+    final response = await _authApi.workerLogin(
+      identifier: identifier.trim(),
+      password: password,
+    );
+    await _persistSession(response, isAdmin: false);
+    notifyListeners();
+  }
+
+  /// Private Admin login targeting `admin.smartwaste.dpdns.org` (or combined local API).
+  Future<void> adminLogin({
+    required String email,
+    required String password,
+    String? gatewayUsername,
+    String? gatewayPassword,
+  }) async {
+    final gwUser = gatewayUsername?.trim() ?? '';
+    final gwPass = gatewayPassword ?? '';
+    if (gwUser.isNotEmpty || gwPass.isNotEmpty) {
+      final encoded = base64Encode(utf8.encode('$gwUser:$gwPass'));
+      await _storage.setAdminGatewayAuth('Basic $encoded');
+    }
+
+    try {
+      final response = await _authApi.adminLogin(
+        email: email.trim(),
+        password: password,
+      );
+      await _persistSession(response, isAdmin: true);
+      notifyListeners();
+    } on ApiException catch (e) {
+      if (e.statusCode == 401 &&
+          e.message.toLowerCase().contains('gateway')) {
+        await _storage.setAdminGatewayAuth(null);
+      }
+      rethrow;
+    }
   }
 
   Future<void> loginWithGoogle() async {
@@ -113,41 +206,43 @@ class AuthController extends ChangeNotifier {
     if (firebaseUser == null) {
       throw Exception('Google sign-in failed. Try again.');
     }
-    final idToken = await firebaseUser.getIdToken();
-    if (idToken == null) {
+    final idToken = await firebaseUser.getIdToken(true);
+    if (idToken == null || idToken.isEmpty) {
       throw Exception('Google sign-in failed. Try again.');
     }
+
     final displayName = firebaseUser.displayName ?? '';
     final nameParts = displayName.split(RegExp(r'\s+')).where((part) => part.isNotEmpty).toList();
-    final firstName = nameParts.isNotEmpty ? nameParts.first : null;
-    final lastName = nameParts.length > 1 ? nameParts.sublist(1).join(' ') : null;
+    final firstName = nameParts.isNotEmpty ? nameParts.first : 'Resident';
+    final lastName = nameParts.length > 1 ? nameParts.sublist(1).join(' ') : 'User';
 
-    try {
-      final response = await _authApi.firebaseLogin(
-        idToken: idToken,
-        firstName: firstName,
-        lastName: lastName,
-        gender: '',
-        mobile: '',
-        address: '',
-      );
-      await _persistSession(response);
-      notifyListeners();
-    } catch (_) {
+    if (AppConfig.useLocalBackend) {
       final email = firebaseUser.email ?? '';
-      if (email.isEmpty) {
-        throw Exception('Google sign-in failed. Try again.');
-      }
-      final response = await _authApi.googleLogin(
+      if (email.isEmpty) throw Exception('Google sign-in failed.');
+      final response = await _authApi.googleLoginLocal(
         email: email,
-        displayName: firebaseUser.displayName ?? email,
+        displayName: displayName.isEmpty ? email : displayName,
       );
-      await _persistSession(response);
+      await _persistSession(response, isAdmin: false);
       notifyListeners();
+      return;
     }
+
+    final response = await _authApi.firebaseLogin(
+      idToken: idToken,
+      firstName: firstName,
+      lastName: lastName,
+      gender: 'Other',
+      mobile: '0000000000',
+      address: 'Google Auth User',
+      profileImage: firebaseUser.photoURL,
+    );
+    await _persistSession(response, isAdmin: false);
+    notifyListeners();
   }
 
-  Future<void> signup({
+  /// Creates Firebase identity, sends verification email, and stores PendingRegistration on backend.
+  Future<SignupResult> signup({
     required String firstName,
     required String lastName,
     required String gender,
@@ -156,81 +251,191 @@ class AuthController extends ChangeNotifier {
     required String password,
     required String address,
   }) async {
+    final cleanEmail = email.trim().toLowerCase();
+
+    if (AppConfig.useLocalBackend) {
+      final response = await _authApi.signupLocal(
+        firstName: firstName,
+        lastName: lastName,
+        gender: gender,
+        mobile: mobile,
+        email: cleanEmail,
+        password: password,
+        address: address,
+      );
+      await _persistSession(response, isAdmin: false);
+      notifyListeners();
+      return SignupResult(completed: true, email: cleanEmail);
+    }
+
+    await _ensureFirebase();
+    fb_auth.User? fbUser;
+    var createdHere = false;
+
     try {
-      await _ensureFirebase();
       final credential = await fb_auth.FirebaseAuth.instance.createUserWithEmailAndPassword(
-        email: email,
+        email: cleanEmail,
         password: password,
       );
-      final firebaseUser = credential.user;
-      if (firebaseUser == null) {
-        throw Exception('Signup failed. Try again.');
+      fbUser = credential.user;
+      createdHere = fbUser != null;
+    } on fb_auth.FirebaseAuthException catch (e) {
+      if (e.code == 'invalid-email') {
+        throw Exception('Invalid email format.');
       }
-      await firebaseUser.updateDisplayName('$firstName $lastName'.trim());
-      final idToken = await firebaseUser.getIdToken();
-      if (idToken == null) {
-        throw Exception('Signup failed. Try again.');
+      if (e.code == 'weak-password') {
+        throw Exception(
+          'Password must be at least 8 characters and include an uppercase letter and a special symbol.',
+        );
       }
-      final response = await _authApi.firebaseLogin(
+      if (e.code != 'email-already-in-use') {
+        throw Exception(e.message ?? 'Unable to create account.');
+      }
+      try {
+        final existing = await fb_auth.FirebaseAuth.instance.signInWithEmailAndPassword(
+          email: cleanEmail,
+          password: password,
+        );
+        fbUser = existing.user;
+      } catch (_) {
+        throw Exception('Email already registered.');
+      }
+    }
+
+    if (fbUser == null) {
+      throw Exception('Signup failed. Try again.');
+    }
+
+    await fbUser.updateDisplayName('$firstName $lastName'.trim());
+
+    try {
+      if (!fbUser.emailVerified) {
+        await fbUser.sendEmailVerification();
+      }
+    } on fb_auth.FirebaseAuthException catch (e) {
+      if (e.code != 'too-many-requests') {
+        if (createdHere) {
+          await fbUser.delete().catchError((_) {});
+        }
+        throw Exception('Could not send the verification email. Please try again.');
+      }
+    }
+
+    final idToken = await fbUser.getIdToken();
+    if (idToken == null || idToken.isEmpty) {
+      if (createdHere) {
+        await fbUser.delete().catchError((_) {});
+      }
+      throw Exception('Signup failed. Could not verify identity token.');
+    }
+
+    try {
+      await _authApi.registerPending(
         idToken: idToken,
         firstName: firstName,
         lastName: lastName,
         gender: gender,
         mobile: mobile,
+        email: cleanEmail,
         address: address,
       );
-      await _persistSession(response);
-      notifyListeners();
-      return;
-    } on fb_auth.FirebaseAuthException catch (e) {
-      const firebaseFallbackCodes = {
-        'operation-not-allowed',
-        'unauthorized-domain',
-        'network-request-failed',
-        'invalid-api-key',
-        'app-not-authorized',
-        'invalid-credential',
-        'internal-error',
-      };
-      if (!firebaseFallbackCodes.contains(e.code)) {
-        throw Exception(e.message ?? 'Signup failed.');
+    } catch (_) {
+      if (createdHere) {
+        await fbUser.delete().catchError((_) {});
       }
+      rethrow;
     }
 
-    final response = await _authApi.signup(
-      firstName: firstName,
-      lastName: lastName,
-      gender: gender,
-      mobile: mobile,
-      email: email,
-      password: password,
-      address: address,
-    );
-    await _persistSession(response);
-    notifyListeners();
+    if (fbUser.emailVerified) {
+      await completeSignup();
+      return SignupResult(completed: true, email: cleanEmail);
+    }
+
+    return SignupResult(completed: false, email: cleanEmail);
+  }
+
+  Future<bool> checkEmailVerified() async {
+    await _ensureFirebase();
+    final fbUser = fb_auth.FirebaseAuth.instance.currentUser;
+    if (fbUser == null) return false;
+    await fbUser.reload();
+    return fb_auth.FirebaseAuth.instance.currentUser?.emailVerified ?? false;
+  }
+
+  Future<void> resendVerification() async {
+    await _ensureFirebase();
+    final fbUser = fb_auth.FirebaseAuth.instance.currentUser;
+    if (fbUser == null) {
+      throw Exception('No pending verification session found. Sign in or sign up again.');
+    }
+    await fbUser.sendEmailVerification();
+  }
+
+  Future<void> completeSignup() async {
+    await _ensureFirebase();
+    final fbUser = fb_auth.FirebaseAuth.instance.currentUser;
+    if (fbUser == null) {
+      throw Exception('Verification session not found. Please sign up again.');
+    }
+    await fbUser.reload();
+    final refreshed = fb_auth.FirebaseAuth.instance.currentUser;
+    if (refreshed == null || !refreshed.emailVerified) {
+      throw Exception('Please click the verification link in your inbox first.');
+    }
+    final idToken = await refreshed.getIdToken(true);
+    if (idToken == null || idToken.isEmpty) {
+      throw Exception('Could not refresh verification token.');
+    }
+
+    try {
+      final response = await _authApi.completeSignup(idToken: idToken);
+      await _persistSession(response, isAdmin: false);
+      notifyListeners();
+    } on ApiException catch (e) {
+      // If pending record was already consumed, sign in seamlessly via firebase-login.
+      if (e.statusCode == 404 || e.statusCode == 409) {
+        final fallback = await _authApi.firebaseLogin(idToken: idToken);
+        await _persistSession(fallback, isAdmin: false);
+        notifyListeners();
+        return;
+      }
+      rethrow;
+    }
   }
 
   Future<String> requestPasswordReset({required String email}) async {
+    final normalized = email.trim().toLowerCase();
+    if (!RegExp(r'^\S+@\S+\.\S+$').hasMatch(normalized)) {
+      throw Exception('Enter a valid email address.');
+    }
+    if (AppConfig.useLocalBackend) {
+      return 'Local mode: password reset emails require Firebase backend.';
+    }
     await _ensureFirebase();
     try {
-      await _authApi.forgotPassword(email: email);
-      await fb_auth.FirebaseAuth.instance.sendPasswordResetEmail(email: email);
-    } on fb_auth.FirebaseAuthException {
-      // For privacy, always show success message even if user is not found.
+      await fb_auth.FirebaseAuth.instance.sendPasswordResetEmail(email: normalized);
+    } on fb_auth.FirebaseAuthException catch (e) {
+      if (e.code == 'user-not-found') {
+        // Preserve enumeration privacy.
+        return 'If an account exists for $normalized, a reset link has been sent.';
+      }
+      if (e.code == 'too-many-requests') {
+        throw Exception('Too many reset requests. Wait a few minutes and try again.');
+      }
+      if (e.code == 'invalid-email') {
+        throw Exception('Enter a valid email address.');
+      }
+      throw Exception('Could not send password reset email. Please try again.');
     }
-    return 'Reset link sent to your email.';
-  }
-
-  Future<String> resetPassword({required String email, required String password}) async {
-    final result = await _authApi.resetPassword(email: email, password: password);
-    return (result['message'] as String?) ?? 'Password updated.';
+    return 'Password reset email sent to $normalized. Check your inbox and spam folder.';
   }
 
   Future<void> logout() async {
+    final wasAdmin = _user?.role == 'admin';
     try {
-      await _authApi.logout();
+      await _authApi.logout(adminMode: wasAdmin);
     } catch (_) {
-      // Ignore server logout errors; still clear local session.
+      // Clear local session even if remote server is unreachable.
     }
 
     try {
@@ -241,10 +446,14 @@ class AuthController extends ChangeNotifier {
       await GoogleSignIn().signOut();
     } catch (_) {}
 
+    await clearLocalSession();
+  }
+
+  Future<void> clearLocalSession() async {
     _token = null;
+    _adminCsrf = null;
     _user = null;
-    await _storage.setToken(null);
-    await _storage.setUserJson(null);
+    await _storage.clearAuthOnly();
     notifyListeners();
   }
 
@@ -254,10 +463,20 @@ class AuthController extends ChangeNotifier {
     notifyListeners();
   }
 
-  Future<void> _persistSession(AuthResponse response) async {
-    _token = response.token;
+  Future<void> _persistSession(AuthResponse response, {required bool isAdmin}) async {
     _user = response.user;
-    await _storage.setToken(_token);
+    if (isAdmin) {
+      _token = null;
+      _adminCsrf = response.csrfToken ?? 'cookie-session';
+      await _storage.setToken(null);
+      await _storage.setAdminCsrf(_adminCsrf);
+    } else {
+      _token = response.token;
+      _adminCsrf = null;
+      await _storage.setAdminCsrf(null);
+      await _storage.setAdminCookie(null);
+      await _storage.setToken(_token);
+    }
     await _storage.setUserJson(jsonEncode(_user!.toJson()));
   }
 }
