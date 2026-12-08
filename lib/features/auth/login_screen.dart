@@ -205,25 +205,27 @@ class _LoginScreenState extends State<LoginScreen> {
                       children: [
                         const NatureLogo(size: 52),
                         const SizedBox(width: 14),
-                        Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              'Smart Waste',
-                              style: Theme.of(context).textTheme.headlineSmall?.copyWith(
-                                    fontWeight: FontWeight.w800,
-                                    letterSpacing: -0.4,
-                                  ),
-                            ),
-                            Text(
-                              isWorker
-                                  ? 'Field Operative Console'
-                                  : isAdmin
-                                      ? 'Command Administration'
-                                      : 'Civic Cleanup Portal',
-                              style: TextStyle(fontSize: 13, color: p.mutedFg, fontWeight: FontWeight.w600),
-                            ),
-                          ],
+                        Flexible(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                'Smart Waste',
+                                style: Theme.of(context).textTheme.headlineSmall?.copyWith(
+                                      fontWeight: FontWeight.w800,
+                                      letterSpacing: -0.4,
+                                    ),
+                              ),
+                              Text(
+                                isWorker
+                                    ? 'Field Operative Console'
+                                    : isAdmin
+                                        ? 'Command Administration'
+                                        : 'Civic Cleanup Portal',
+                                style: TextStyle(fontSize: 13, color: p.mutedFg, fontWeight: FontWeight.w600),
+                              ),
+                            ],
+                          ),
                         ),
                       ],
                     ),
@@ -481,8 +483,9 @@ class _LoginScreenState extends State<LoginScreen> {
                                 label: const Text('Continue with Google'),
                               ),
                               const SizedBox(height: 16),
-                              Row(
-                                mainAxisAlignment: MainAxisAlignment.center,
+                              Wrap(
+                                alignment: WrapAlignment.center,
+                                crossAxisAlignment: WrapCrossAlignment.center,
                                 children: [
                                   Text(
                                     'New resident? ',
@@ -563,12 +566,16 @@ class _PortalTabs extends StatelessWidget {
             children: [
               Icon(icon, size: 16, color: active ? p.primary : p.mutedFg),
               const SizedBox(width: 5),
-              Text(
-                label,
-                style: TextStyle(
-                  fontSize: 13,
-                  fontWeight: FontWeight.w700,
-                  color: active ? p.fg : p.mutedFg,
+              Flexible(
+                child: Text(
+                  label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w700,
+                    color: active ? p.fg : p.mutedFg,
+                  ),
                 ),
               ),
             ],

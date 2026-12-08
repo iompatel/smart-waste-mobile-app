@@ -376,8 +376,14 @@ class _TicketCard extends StatelessWidget {
         children: [
           Row(
             children: [
-              Text(ticket.ticketCode, style: AppTheme.monoStyle(context, size: 12.5)),
-              const Spacer(),
+              Expanded(
+                child: Text(
+                  ticket.ticketCode,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: AppTheme.monoStyle(context, size: 12.5),
+                ),
+              ),
               PriorityBadge(priority: ticket.priority),
               const SizedBox(width: 6),
               StatusBadge(status: ticket.status),

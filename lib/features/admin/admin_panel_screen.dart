@@ -160,6 +160,7 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
                       const SizedBox(height: 12),
                       Wrap(
                         spacing: 8,
+                        runSpacing: 8,
                         children: [
                           FilledButton.icon(
                             onPressed: () => context.go('/admin-live-map'),

@@ -181,21 +181,20 @@ class _TicketDetailSheetState extends State<TicketDetailSheet> {
           controller: scrollController,
           padding: const EdgeInsets.fromLTRB(20, 4, 20, 32),
           children: [
-            Row(
+            Wrap(
+              spacing: 6,
+              runSpacing: 6,
+              crossAxisAlignment: WrapCrossAlignment.center,
               children: [
                 Text(_ticket.ticketCode, style: AppTheme.monoStyle(context, size: 14)),
-                const SizedBox(width: 8),
                 StatusBadge(status: _ticket.status),
-                const SizedBox(width: 6),
                 PriorityBadge(priority: _ticket.priority),
-                if (_ticket.slaOverdue) ...[
-                  const SizedBox(width: 6),
+                if (_ticket.slaOverdue)
                   Container(
                     padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
                     decoration: BoxDecoration(color: p.dangerSoft, borderRadius: BorderRadius.circular(999)),
                     child: Text('SLA Overdue', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: p.dangerInk)),
                   ),
-                ],
               ],
             ),
             const SizedBox(height: 10),
