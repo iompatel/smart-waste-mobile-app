@@ -153,7 +153,7 @@ class _TicketsScreenState extends State<TicketsScreen> {
         ],
       ),
     );
-    if (confirm != true) return;
+    if (confirm != true || !mounted) return;
 
     try {
       await context.read<PortalApi>().cancelTicket(

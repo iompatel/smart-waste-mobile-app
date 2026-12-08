@@ -122,14 +122,15 @@ class _TicketDetailSheetState extends State<TicketDetailSheet> {
 
   Future<void> _submitReview() async {
     if (_submittingReview) return;
+    final api = context.read<PortalApi>();
     setState(() => _submittingReview = true);
     try {
-      final review = await context.read<PortalApi>().submitTicketReview(
-            ticketId: _ticket.id,
-            rating: _selectedRating,
-            comment: _reviewController.text.trim(),
-          );
-      final fresh = await context.read<PortalApi>().getTicket(_ticket.id);
+      final review = await api.submitTicketReview(
+        ticketId: _ticket.id,
+        rating: _selectedRating,
+        comment: _reviewController.text.trim(),
+      );
+      final fresh = await api.getTicket(_ticket.id);
       if (!mounted) return;
       setState(() => _ticket = fresh);
       ScaffoldMessenger.of(context).showSnackBar(

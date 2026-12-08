@@ -207,9 +207,9 @@ class PortalApi {
       'latitude': latitude,
       'longitude': longitude,
       'accuracy': accuracy,
-      if (heading != null) 'heading': heading,
-      if (speed != null) 'speed': speed,
-      if (sampledAt != null) 'sampledAt': sampledAt,
+      'heading': ?heading,
+      'speed': ?speed,
+      'sampledAt': ?sampledAt,
     });
   }
 
@@ -348,7 +348,7 @@ class PortalApi {
       {
         'title': title.trim(),
         'message': message.trim(),
-        if (userId != null) 'userId': userId,
+        'userId': ?userId,
         if (targetRole != null && targetRole.isNotEmpty) 'targetRole': targetRole,
       },
       forceAdmin: true,

@@ -85,7 +85,7 @@ class AuthApi {
         'mobile': mobile.trim(),
         'email': email.trim(),
         'address': address.trim(),
-        if (profileImage != null) 'profileImage': profileImage,
+        'profileImage': ?profileImage,
       },
       authenticated: false,
     );
