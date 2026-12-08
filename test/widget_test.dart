@@ -1,18 +1,176 @@
-// This is a basic Flutter widget test.
-//
-// To perform an interaction with a widget in your test, use the WidgetTester
-// utility in the flutter_test package. For example, you can send tap and scroll
-// gestures. You can also use WidgetTester to find child widgets in the widget
-// tree, read text, and verify that the values of widget properties are correct.
-
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:provider/provider.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
+import 'package:smart_waste_mobile/app/app_theme.dart';
+import 'package:smart_waste_mobile/core/config.dart';
+import 'package:smart_waste_mobile/core/services/device_location_service.dart';
+import 'package:smart_waste_mobile/core/storage/app_storage.dart';
+import 'package:smart_waste_mobile/features/auth/auth_controller.dart';
 import 'package:smart_waste_mobile/features/auth/login_screen.dart';
+import 'package:smart_waste_mobile/features/worker/worker_duty_controller.dart';
+import 'package:smart_waste_mobile/models/address_suggestion.dart';
+import 'package:smart_waste_mobile/models/leave_application.dart';
+import 'package:smart_waste_mobile/models/ticket.dart';
+import 'package:smart_waste_mobile/models/ticket_tracking.dart';
+import 'package:smart_waste_mobile/models/user.dart';
+import 'package:smart_waste_mobile/models/worker_location.dart';
+import 'package:smart_waste_mobile/services/api_client.dart';
+import 'package:smart_waste_mobile/services/auth_api.dart';
+import 'package:smart_waste_mobile/services/portal_api.dart';
 
 void main() {
-  testWidgets('Login screen renders', (WidgetTester tester) async {
-    await tester.pumpWidget(const MaterialApp(home: LoginScreen()));
+  test('AppConfig defaults to live SmartWasteWebPortal backends', () {
+    expect(AppConfig.apiBaseUrl, AppConfig.defaultProductionApiUrl);
+    expect(AppConfig.adminApiBaseUrl, AppConfig.defaultAdminApiUrl);
+    expect(
+      AppConfig.wakeUrlFor(AppConfig.defaultAdminApiUrl),
+      AppConfig.defaultAdminWakeUrl,
+    );
+  });
+
+  test('Portal models deserialize extended SmartWasteWebPortal fields', () {
+    final user = User.fromJson({
+      'id': 7,
+      'firstName': 'Aarav',
+      'lastName': 'Patel',
+      'gender': 'Male',
+      'mobile': '9876543210',
+      'email': 'worker7@city.gov',
+      'role': 'worker',
+      'address': 'Zone B',
+      'workerOnline': true,
+      'workerSkills': ['Plastic', 'E-Waste'],
+      'ratingAverage': 4.8,
+      'ratingCount': 12,
+      'createdAt': '2026-01-01T00:00:00Z',
+      'updatedAt': '2026-01-02T00:00:00Z',
+    });
+    expect(user.fullName, 'Aarav Patel');
+    expect(user.workerSkills, contains('E-Waste'));
+    expect(user.ratingAverage, 4.8);
+
+    final ticket = Ticket.fromJson({
+      'id': 42,
+      'ticketCode': 'SWM-000042',
+      'userId': 9,
+      'workerId': 7,
+      'wasteType': 'Plastic',
+      'description': 'Overflowing bin',
+      'locationAddress': '12 Civic Center',
+      'locationLatitude': 23.0225,
+      'locationLongitude': 72.5714,
+      'status': 'in_progress',
+      'priority': 'high',
+      'completionCode': '482910',
+      'slaOverdue': false,
+      'scheduledFor': '2026-12-10T00:00:00Z',
+      'scheduledSlot': '07:00 - 10:00',
+      'statusHistory': [
+        {'status': 'in_progress', 'note': 'Collection started', 'createdAt': '2026-12-08T10:00:00Z'},
+      ],
+      'createdAt': '2026-12-08T09:00:00Z',
+      'updatedAt': '2026-12-08T10:00:00Z',
+    });
+    expect(ticket.ticketCode, 'SWM-000042');
+    expect(ticket.completionCode, '482910');
+    expect(ticket.hasCoordinates, isTrue);
+    expect(ticket.statusHistory.length, 1);
+
+    final tracking = TicketTrackingSnapshot.fromJson({
+      'available': true,
+      'latitude': 23.0229,
+      'longitude': 72.5714,
+      'distanceMeters': 310,
+      'nearby': true,
+    });
+    expect(tracking.available, isTrue);
+    expect(tracking.nearby, isTrue);
+    expect(tracking.estimatedEtaMinutes, 1);
+
+    final suggestion = AddressSuggestion.fromJson({
+      'label': 'Navrangpura, Ahmedabad, Gujarat',
+      'latitude': 23.037,
+      'longitude': 72.561,
+    });
+    expect(suggestion.label, contains('Navrangpura'));
+
+    final leave = LeaveApplication.fromJson({
+      'id': 5,
+      'workerId': 7,
+      'startDate': '2026-12-15',
+      'endDate': '2026-12-16',
+      'leaveType': 'Sick Leave',
+      'reason': 'Medical recovery',
+      'status': 'approved',
+      'createdAt': '2026-12-08T09:00:00Z',
+    });
+    expect(leave.status, 'approved');
+
+    final fleet = WorkerLocationSnapshot.fromJson({
+      'updatedAt': '2026-12-08T10:00:00Z',
+      'workers': [
+        {
+          'workerId': 7,
+          'firstName': 'Aarav',
+          'lastName': 'Patel',
+          'email': 'worker7@city.gov',
+          'workerOnline': true,
+          'location': {'latitude': 23.02, 'longitude': 72.57, 'accuracy': 8},
+          'activeTickets': [
+            {'id': 42, 'ticketCode': 'SWM-000042', 'status': 'in_progress', 'locationAddress': '12 Civic Center'},
+          ],
+        },
+      ],
+    });
+    expect(fleet.workers.single.activeTickets.single.ticketCode, 'SWM-000042');
+  });
+
+  testWidgets('LoginScreen renders Calm Civic portal tabs for Citizen, Worker, and Admin', (
+    WidgetTester tester,
+  ) async {
+    SharedPreferences.setMockInitialValues({});
+    final storage = await AppStorage.create();
+    final api = ApiClient(storage: storage);
+    final authApi = AuthApi(api: api);
+    final portalApi = PortalApi(api: api);
+    final auth = AuthController(storage: storage, authApi: authApi, portalApi: portalApi);
+    final duty = WorkerDutyController(
+      portalApi: portalApi,
+      storage: storage,
+      locationService: DeviceLocationService(),
+    );
+
+    await tester.pumpWidget(
+      MultiProvider(
+        providers: [
+          Provider.value(value: storage),
+          Provider.value(value: portalApi),
+          ChangeNotifierProvider.value(value: auth),
+          ChangeNotifierProvider.value(value: duty),
+        ],
+        child: MaterialApp(
+          theme: AppTheme.light,
+          home: const LoginScreen(),
+        ),
+      ),
+    );
+
     expect(find.text('Smart Waste'), findsOneWidget);
+    expect(find.text('Citizen'), findsOneWidget);
+    expect(find.text('Worker'), findsOneWidget);
+    expect(find.text('Admin'), findsOneWidget);
+    expect(find.text('Welcome back'), findsOneWidget);
+
+    await tester.tap(find.text('Worker'));
+    await tester.pumpAndSettle();
+    expect(find.text('Worker Field Login'), findsOneWidget);
+
+    await tester.tap(find.text('Admin'));
+    await tester.pumpAndSettle();
+    expect(find.text('Admin Command Sign In'), findsOneWidget);
+
+    duty.dispose();
   });
 }

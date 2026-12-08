@@ -1,0 +1,69 @@
+name: Build & Release Android APK
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  verify-and-build-apk:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+          cache: gradle
+
+      - name: Setup Flutter (stable)
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+
+      - name: Install Dart & Flutter dependencies
+        run: flutter pub get
+
+      - name: Run static analysis
+        run: flutter analyze
+
+      - name: Run unit and widget tests
+        run: flutter test
+
+      - name: Build Android release APK
+        run: flutter build apk --release --dart-define=API_BASE_URL=https://smartwaste-backend-5zei.onrender.com/api
+
+      - name: Stage SmartWasteApp-release.apk
+        run: |
+          mkdir -p artifacts
+          cp build/app/outputs/flutter-apk/app-release.apk artifacts/SmartWasteApp-release.apk
+          ls -lh artifacts/SmartWasteApp-release.apk
+
+      - name: Upload APK workflow artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: SmartWasteApp-release-apk
+          path: artifacts/SmartWasteApp-release.apk
+
+      - name: Publish APK to GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG="apk-latest"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" artifacts/SmartWasteApp-release.apk --clobber
+            gh release edit "$TAG" --notes "Latest verified SmartWaste Mobile APK built from commit ${{ github.sha }} (Calm Civic Utility UI + full SmartWasteWebPortal sync)."
+          else
+            gh release create "$TAG" artifacts/SmartWasteApp-release.apk \
+              --title "SmartWaste Mobile APK (Latest)" \
+              --notes "Latest verified SmartWaste Mobile APK built from commit ${{ github.sha }} (Calm Civic Utility UI + full SmartWasteWebPortal sync)."
+          fi
