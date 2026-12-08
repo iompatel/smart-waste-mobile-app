@@ -1,5 +1,6 @@
 import 'user.dart';
 
+/// Dedicated personal-hire request matching SmartWasteWebPortal's `hire_requests` schema.
 class HireRequest {
   const HireRequest({
     required this.id,
@@ -20,6 +21,8 @@ class HireRequest {
     required this.createdAt,
     required this.updatedAt,
     required this.assignedWorker,
+    this.scheduledFor,
+    this.scheduledSlot,
   });
 
   final int id;
@@ -37,13 +40,15 @@ class HireRequest {
   final int? assignedByAdminId;
   final String? assignedAt;
   final String? completedAt;
+  final String? scheduledFor;
+  final String? scheduledSlot;
   final String createdAt;
   final String updatedAt;
   final User? assignedWorker;
 
   factory HireRequest.fromJson(Map<String, dynamic> json) {
     return HireRequest(
-      id: (json['id'] as num).toInt(),
+      id: (json['id'] as num?)?.toInt() ?? 0,
       requestCode: (json['requestCode'] as String?) ?? '',
       userId: (json['userId'] as num?)?.toInt() ?? 0,
       requesterName: (json['requesterName'] as String?) ?? '',
@@ -58,6 +63,8 @@ class HireRequest {
       assignedByAdminId: (json['assignedByAdminId'] as num?)?.toInt(),
       assignedAt: json['assignedAt'] as String?,
       completedAt: json['completedAt'] as String?,
+      scheduledFor: json['scheduledFor'] as String?,
+      scheduledSlot: json['scheduledSlot'] as String?,
       createdAt: (json['createdAt'] as String?) ?? '',
       updatedAt: (json['updatedAt'] as String?) ?? '',
       assignedWorker: json['assignedWorker'] is Map
@@ -66,4 +73,3 @@ class HireRequest {
     );
   }
 }
-

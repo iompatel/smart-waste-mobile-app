@@ -32,7 +32,9 @@
 		<true/>
 	</dict>
 	<key>NSCameraUsageDescription</key>
-	<string>Used to capture photos for ticket attachments.</string>
+	<string>Used to capture photos for ticket and verification attachments.</string>
+	<key>NSLocationWhenInUseUsageDescription</key>
+	<string>Used to share live field operative GPS coordinates and pin pickup addresses.</string>
 	<key>NSPhotoLibraryUsageDescription</key>
 	<string>Used to select photos for ticket attachments.</string>
 	<key>UIApplicationSceneManifest</key>
