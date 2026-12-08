@@ -2,11 +2,13 @@ import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
 
-import '../../core/widgets/nature_logo.dart';
+import '../../app/app_theme.dart';
 import '../../core/widgets/glass_card.dart';
+import '../../core/widgets/nature_logo.dart';
 import '../../core/widgets/primary_button.dart';
 import 'auth_controller.dart';
 
+/// Firebase password reset screen (`04`).
 class ForgotPasswordScreen extends StatefulWidget {
   const ForgotPasswordScreen({super.key});
 
@@ -28,10 +30,7 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
   }
 
   Future<void> _submit() async {
-    if (!_formKey.currentState!.validate()) {
-      return;
-    }
-
+    if (!_formKey.currentState!.validate()) return;
     setState(() {
       _loading = true;
       _error = '';
@@ -42,90 +41,100 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
       final msg = await context.read<AuthController>().requestPasswordReset(
             email: _email.text.trim(),
           );
-      if (mounted) {
-        setState(() {
-          _message = msg;
-        });
-      }
+      if (!mounted) return;
+      setState(() => _message = msg);
     } catch (e) {
-      if (mounted) {
-        setState(() {
-          _error = e.toString();
-        });
-      }
+      if (!mounted) return;
+      setState(() => _error = e.toString().replaceFirst('Exception: ', ''));
     } finally {
-      if (mounted) {
-        setState(() {
-          _loading = false;
-        });
-      }
+      if (mounted) setState(() => _loading = false);
     }
   }
 
   @override
   Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
-
+    final p = AppTheme.paletteOf(context);
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Reset password'),
+        title: const Text('Reset Password'),
         leading: IconButton(
           onPressed: () => context.go('/login'),
           icon: const Icon(Icons.arrow_back),
         ),
       ),
-      body: Center(
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 520),
-          child: Padding(
-            padding: const EdgeInsets.all(16),
-            child: GlassCard(
-              child: Form(
-                key: _formKey,
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    Row(
-                      children: [
-                        const NatureLogo(size: 40),
-                        const SizedBox(width: 12),
-                        Expanded(
-                          child: Text(
-                            'Smart Waste',
-                            style: Theme.of(context).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w800),
+      body: SafeArea(
+        child: Center(
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.all(20),
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 460),
+              child: GlassCard(
+                child: Form(
+                  key: _formKey,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Row(
+                        children: [
+                          const NatureLogo(size: 42),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: Text(
+                              'Recover your account',
+                              style: Theme.of(context).textTheme.titleLarge?.copyWith(
+                                    fontWeight: FontWeight.w800,
+                                  ),
+                            ),
                           ),
+                        ],
+                      ),
+                      const SizedBox(height: 10),
+                      Text(
+                        'Enter your registered Citizen email address to receive a Firebase password reset link.',
+                        style: TextStyle(color: p.mutedFg, fontSize: 13.5, height: 1.4),
+                      ),
+                      const SizedBox(height: 16),
+                      if (_error.isNotEmpty) ...[
+                        Container(
+                          padding: const EdgeInsets.all(12),
+                          decoration: BoxDecoration(
+                            color: p.dangerSoft,
+                            borderRadius: BorderRadius.circular(12),
+                          ),
+                          child: Text(_error, style: TextStyle(color: p.dangerInk, fontWeight: FontWeight.w600)),
                         ),
+                        const SizedBox(height: 12),
                       ],
-                    ),
-                    const SizedBox(height: 14),
-                    const Text(
-                      'Enter your email to receive a reset link.',
-                    ),
-                    const SizedBox(height: 12),
-                    TextFormField(
-                      controller: _email,
-                      keyboardType: TextInputType.emailAddress,
-                      decoration: const InputDecoration(labelText: 'Email'),
-                      validator: (v) {
-                        final value = (v ?? '').trim();
-                        if (value.isEmpty) return 'Email is required.';
-                        if (!value.contains('@')) return 'Enter a valid email.';
-                        return null;
-                      },
-                    ),
-                    const SizedBox(height: 12),
-                    if (_error.isNotEmpty) Text(_error, style: TextStyle(color: scheme.error)),
-                    if (_message.isNotEmpty)
-                      Text(_message, style: TextStyle(color: scheme.primary)),
-                    const SizedBox(height: 12),
-                    PrimaryButton(
-                      label: 'Send reset link',
-                      loading: _loading,
-                      icon: Icons.mark_email_read_outlined,
-                      onPressed: _submit,
-                    ),
-                  ],
+                      if (_message.isNotEmpty) ...[
+                        Container(
+                          padding: const EdgeInsets.all(12),
+                          decoration: BoxDecoration(
+                            color: p.successSoft,
+                            borderRadius: BorderRadius.circular(12),
+                          ),
+                          child: Text(_message, style: TextStyle(color: p.successInk, fontWeight: FontWeight.w600)),
+                        ),
+                        const SizedBox(height: 12),
+                      ],
+                      TextFormField(
+                        controller: _email,
+                        keyboardType: TextInputType.emailAddress,
+                        decoration: const InputDecoration(
+                          labelText: 'Email Address',
+                          prefixIcon: Icon(Icons.mail_outline_rounded),
+                        ),
+                        validator: (v) =>
+                            (v == null || !v.trim().contains('@')) ? 'Enter a valid email address.' : null,
+                      ),
+                      const SizedBox(height: 18),
+                      PrimaryButton(
+                        label: 'Send Reset Email',
+                        icon: Icons.send_rounded,
+                        loading: _loading,
+                        onPressed: _submit,
+                      ),
+                    ],
+                  ),
                 ),
               ),
             ),

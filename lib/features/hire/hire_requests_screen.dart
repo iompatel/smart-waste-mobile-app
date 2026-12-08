@@ -1,12 +1,18 @@
 import 'package:flutter/material.dart';
+import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import '../../app/app_theme.dart';
+import '../../core/widgets/address_autocomplete_field.dart';
+import '../../core/widgets/civic_ui.dart';
+import '../../core/widgets/primary_button.dart';
 import '../../features/auth/auth_controller.dart';
 import '../../models/hire_request.dart';
 import '../../models/user.dart';
 import '../../services/portal_api.dart';
 
+/// Hire a Worker Screen (`Screen 11`) synced with `scheduledFor` / `scheduledSlot` and role actions.
 class HireRequestsScreen extends StatefulWidget {
   const HireRequestsScreen({super.key});
 
@@ -35,11 +41,8 @@ class _HireRequestsScreenState extends State<HireRequestsScreen> {
     try {
       final api = context.read<PortalApi>();
       final user = context.read<AuthController>().currentUser;
-
       final requests = await api.getHireRequests();
-      final workers =
-          user?.role == 'admin' ? (await api.getUsers()).where((u) => u.role == 'worker').toList() : <User>[];
-
+      final workers = user?.role == 'admin' ? await api.getUsers(role: 'worker') : const <User>[];
       if (!mounted) return;
       setState(() {
         _requests = requests;
@@ -47,142 +50,96 @@ class _HireRequestsScreenState extends State<HireRequestsScreen> {
       });
     } catch (e) {
       if (!mounted) return;
-      setState(() {
-        _error = e.toString();
-      });
+      setState(() => _error = e.toString().replaceFirst('Exception: ', ''));
     } finally {
-      if (mounted) {
-        setState(() {
-          _loading = false;
-        });
-      }
+      if (mounted) setState(() => _loading = false);
     }
   }
 
   Future<void> _createRequest() async {
-    final api = context.read<PortalApi>();
-    final result = await showModalBottomSheet<_HireRequestFormResult>(
+    final user = context.read<AuthController>().currentUser;
+    final created = await showModalBottomSheet<bool>(
       context: context,
       isScrollControlled: true,
+      useSafeArea: true,
       showDragHandle: true,
-      builder: (context) => Padding(
-        padding: EdgeInsets.only(bottom: MediaQuery.of(context).viewInsets.bottom),
-        child: const HireRequestForm(),
-      ),
+      builder: (_) => _HireFormSheet(defaultAddress: user?.address ?? ''),
     );
-
-    if (result == null) return;
-
-    try {
-      await api.createHireRequest(
-            title: result.title,
-            purpose: result.purpose,
-            workAddress: result.workAddress,
-          );
-      if (!mounted) return;
+    if (created == true && mounted) {
       await _load();
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Hire request submitted')),
-      );
-    } catch (e) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.toString())));
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Worker hire request submitted')),
+        );
+      }
     }
   }
 
-  Future<void> _assignRequest(HireRequest request) async {
-    final api = context.read<PortalApi>();
-    final selectedWorkerId = await showDialog<int>(
+  Future<void> _assignWorker(HireRequest req) async {
+    final workerId = await showModalBottomSheet<int>(
       context: context,
-      builder: (context) => _WorkerPickerDialog(workers: _workers),
-    );
-
-    if (selectedWorkerId == null) return;
-
-    try {
-      await api.assignHireRequest(
-            requestId: request.id,
-            workerId: selectedWorkerId,
-          );
-      if (!mounted) return;
-      await _load();
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Worker assigned')),
-      );
-    } catch (e) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.toString())));
-    }
-  }
-
-  Future<void> _completeRequest(HireRequest request) async {
-    final api = context.read<PortalApi>();
-    try {
-      await api.completeHireRequest(requestId: request.id);
-      if (!mounted) return;
-      await _load();
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Marked completed')),
-      );
-    } catch (e) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.toString())));
-    }
-  }
-
-  Future<void> _deleteRequest(HireRequest request) async {
-    final api = context.read<PortalApi>();
-    final confirm = await showDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('Delete request?'),
-        content: Text('Delete ${request.requestCode}?'),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Cancel')),
-          FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('Delete')),
+      showDragHandle: true,
+      builder: (context) => ListView(
+        shrinkWrap: true,
+        padding: const EdgeInsets.fromLTRB(16, 4, 16, 24),
+        children: [
+          Text('Assign Worker to ${req.requestCode}', style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800)),
+          const SizedBox(height: 10),
+          ..._workers.map((w) => ListTile(
+                leading: CircleAvatar(child: Text(w.initials)),
+                title: Text(w.fullName),
+                subtitle: Text('ID #${w.id} · ${w.mobile}'),
+                trailing: StatusBadge(status: w.isWorkerOnlineRecent ? 'online' : 'offline'),
+                onTap: () => Navigator.pop(context, w.id),
+              )),
         ],
       ),
     );
-
-    if (confirm != true) return;
-
+    if (workerId == null || !mounted) return;
     try {
-      await api.deleteHireRequest(requestId: request.id);
-      if (!mounted) return;
-      await _load();
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Deleted')),
-      );
+      await context.read<PortalApi>().assignHireRequest(requestId: req.id, workerId: workerId);
+      if (mounted) await _load();
     } catch (e) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.toString())));
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(e.toString().replaceFirst('Exception: ', ''))),
+        );
+      }
     }
   }
 
-  Future<void> _openDirections(String address) async {
-    final query = Uri.encodeComponent(address);
-    final url = Uri.parse('https://www.google.com/maps/search/?api=1&query=$query');
-    if (!await launchUrl(url, mode: LaunchMode.externalApplication)) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Unable to open Google Maps.')),
-      );
+  Future<void> _completeRequest(HireRequest req) async {
+    try {
+      await context.read<PortalApi>().completeHireRequest(requestId: req.id);
+      if (mounted) await _load();
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(e.toString().replaceFirst('Exception: ', ''))),
+        );
+      }
+    }
+  }
+
+  Future<void> _deleteRequest(HireRequest req) async {
+    try {
+      await context.read<PortalApi>().deleteHireRequest(requestId: req.id);
+      if (mounted) await _load();
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(e.toString().replaceFirst('Exception: ', ''))),
+        );
+      }
     }
   }
 
   @override
   Widget build(BuildContext context) {
-    final user = context.watch<AuthController>().currentUser;
-    final role = user?.role ?? '';
+    final p = AppTheme.paletteOf(context);
+    final role = context.watch<AuthController>().currentUser?.role ?? 'user';
 
-    if (_loading) {
-      return const Center(child: CircularProgressIndicator());
-    }
-
+    if (_loading) return const Center(child: CircularProgressIndicator());
     if (_error.isNotEmpty) {
       return Center(
         child: Padding(
@@ -192,293 +149,287 @@ class _HireRequestsScreenState extends State<HireRequestsScreen> {
             children: [
               Text(_error, textAlign: TextAlign.center),
               const SizedBox(height: 12),
-              FilledButton.icon(
-                onPressed: _load,
-                icon: const Icon(Icons.refresh),
-                label: const Text('Retry'),
-              ),
+              FilledButton.icon(onPressed: _load, icon: const Icon(Icons.refresh), label: const Text('Retry')),
             ],
           ),
         ),
       );
     }
 
-    final canCreate = role == 'user';
-
     return RefreshIndicator(
       onRefresh: _load,
-      child: ListView.separated(
-        padding: const EdgeInsets.all(16),
-        itemCount: _requests.length + 1,
-        separatorBuilder: (_, _) => const SizedBox(height: 10),
-        itemBuilder: (context, index) {
-          if (index == 0) {
-            return Row(
-              children: [
-                Expanded(
-                  child: Text(
-                    role == 'admin' ? 'Assign Worker' : (role == 'worker' ? 'Hired Task' : 'Hire Worker'),
-                    style: Theme.of(context).textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.w700),
-                  ),
-                ),
-                if (canCreate)
-                  FilledButton.icon(
+      child: ListView(
+        padding: const EdgeInsets.fromLTRB(16, 16, 16, 24),
+        children: [
+          SectionHeader(
+            title: role == 'admin'
+                ? 'Hire Dispatch Queue'
+                : role == 'worker'
+                    ? 'Assigned Hired Tasks'
+                    : 'Hire Dedicated Worker',
+            subtitle: role == 'user' ? 'Book vetted cleanup specialists for private estates & events' : null,
+            trailing: role == 'user'
+                ? FilledButton.icon(
                     onPressed: _createRequest,
-                    icon: const Icon(Icons.add),
-                    label: const Text('New'),
-                  ),
-              ],
-            );
-          }
-
-          final request = _requests[index - 1];
-          final canDelete = role == 'admin' || (role == 'user' && request.status == 'pending');
-          final canAssign = role == 'admin' && request.status == 'pending';
-          final canComplete = role == 'worker' && request.status == 'assigned' && request.assignedWorkerId == user?.id;
-
-          return Card(
-            child: Padding(
-              padding: const EdgeInsets.all(14),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
+                    icon: const Icon(Icons.add_rounded, size: 18),
+                    label: const Text('Book'),
+                  )
+                : null,
+          ),
+          const SizedBox(height: 14),
+          if (_requests.isEmpty)
+            SurfaceCard(
+              child: Text('No worker hire requests found.', style: TextStyle(color: p.mutedFg)),
+            )
+          else
+            ..._requests.map((req) {
+              final sched = DateTime.tryParse(req.scheduledFor ?? '');
+              return Padding(
+                padding: const EdgeInsets.only(bottom: 12),
+                child: SurfaceCard(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Expanded(
-                        child: Text(
-                          request.requestCode,
-                          style: Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700),
-                        ),
+                      Row(
+                        children: [
+                          Text(req.requestCode, style: AppTheme.monoStyle(context, size: 12.5)),
+                          const Spacer(),
+                          StatusBadge(status: req.status),
+                        ],
                       ),
-                      _StatusChip(status: request.status),
-                    ],
-                  ),
-                  const SizedBox(height: 6),
-                  Text(
-                    request.title?.trim().isNotEmpty == true ? request.title!.trim() : 'Personal Work',
-                    style: Theme.of(context).textTheme.bodyLarge?.copyWith(fontWeight: FontWeight.w600),
-                  ),
-                  const SizedBox(height: 6),
-                  Text(request.purpose),
-                  const SizedBox(height: 10),
-                  Row(
-                    children: [
-                      const Icon(Icons.place_outlined, size: 18),
-                      const SizedBox(width: 6),
-                      Expanded(child: Text(request.workAddress)),
-                      if (role != 'user')
-                        IconButton(
-                          tooltip: 'Directions',
-                          onPressed: () => _openDirections(request.workAddress),
-                          icon: const Icon(Icons.directions_outlined),
-                        ),
-                    ],
-                  ),
-                  if (request.assignedWorker != null) ...[
-                    const SizedBox(height: 10),
-                    Row(
-                      children: [
-                        const Icon(Icons.badge_outlined, size: 18),
-                        const SizedBox(width: 6),
-                        Expanded(
+                      const SizedBox(height: 8),
+                      Text(req.title ?? 'Personal Work', style: const TextStyle(fontSize: 15.5, fontWeight: FontWeight.w800)),
+                      const SizedBox(height: 4),
+                      Text(req.purpose, style: TextStyle(fontSize: 13.5, color: p.mutedFg)),
+                      const SizedBox(height: 6),
+                      Row(
+                        children: [
+                          Icon(Icons.location_on_outlined, size: 15, color: p.mutedFg),
+                          const SizedBox(width: 4),
+                          Expanded(child: Text(req.workAddress, style: TextStyle(fontSize: 12.5, color: p.mutedFg))),
+                        ],
+                      ),
+                      if (sched != null) ...[
+                        const SizedBox(height: 8),
+                        Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                          decoration: BoxDecoration(color: p.primarySoft, borderRadius: BorderRadius.circular(999)),
                           child: Text(
-                            'Assigned: ${request.assignedWorker!.firstName} ${request.assignedWorker!.lastName} (${request.assignedWorker!.mobile})',
+                            '${DateFormat('MMM d, yyyy').format(sched)}${req.scheduledSlot != null ? ' · ${req.scheduledSlot}' : ''}',
+                            style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700, color: p.primary),
                           ),
                         ),
                       ],
-                    ),
-                  ],
-                  const SizedBox(height: 12),
-                  Row(
-                    children: [
-                      const Spacer(),
-                      if (canAssign)
-                        FilledButton(
-                          onPressed: () => _assignRequest(request),
-                          child: const Text('Assign'),
+                      if (req.assignedWorker != null) ...[
+                        const SizedBox(height: 10),
+                        Row(
+                          children: [
+                            Icon(Icons.engineering_outlined, size: 16, color: p.brandInk),
+                            const SizedBox(width: 6),
+                            Expanded(
+                              child: Text(
+                                'Assigned: ${req.assignedWorker!.fullName}',
+                                style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
+                              ),
+                            ),
+                            if (req.assignedWorker!.mobile.isNotEmpty)
+                              FilledButton.tonalIcon(
+                                onPressed: () => launchUrl(Uri(scheme: 'tel', path: req.assignedWorker!.mobile)),
+                                icon: const Icon(Icons.call_rounded, size: 16),
+                                label: const Text('Call'),
+                              ),
+                          ],
                         ),
-                      if (canComplete)
-                        FilledButton(
-                          onPressed: () => _completeRequest(request),
-                          child: const Text('Complete'),
-                        ),
-                      if (canDelete)
-                        IconButton(
-                          tooltip: 'Delete',
-                          onPressed: () => _deleteRequest(request),
-                          icon: const Icon(Icons.delete_outline),
-                        ),
+                      ],
+                      const SizedBox(height: 10),
+                      Wrap(
+                        spacing: 8,
+                        runSpacing: 8,
+                        children: [
+                          if (role == 'admin' && req.status != 'completed')
+                            FilledButton.tonalIcon(
+                              onPressed: () => _assignWorker(req),
+                              icon: const Icon(Icons.assignment_ind_outlined, size: 17),
+                              label: Text(req.assignedWorkerId == null ? 'Assign Worker' : 'Reassign'),
+                            ),
+                          if (role == 'worker' && req.status == 'assigned')
+                            FilledButton.icon(
+                              style: FilledButton.styleFrom(backgroundColor: p.success),
+                              onPressed: () => _completeRequest(req),
+                              icon: const Icon(Icons.check_rounded, size: 17),
+                              label: const Text('Mark Completed'),
+                            ),
+                          if ((role == 'user' && req.status == 'pending') || role == 'admin')
+                            OutlinedButton(
+                              onPressed: () => _deleteRequest(req),
+                              child: Text('Delete', style: TextStyle(color: p.dangerInk)),
+                            ),
+                        ],
+                      ),
                     ],
                   ),
-                ],
-              ),
-            ),
-          );
-        },
+                ),
+              );
+            }),
+        ],
       ),
     );
   }
 }
 
-class _StatusChip extends StatelessWidget {
-  const _StatusChip({required this.status});
+class _HireFormSheet extends StatefulWidget {
+  const _HireFormSheet({required this.defaultAddress});
 
-  final String status;
-
-  @override
-  Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
-    final normalized = status.replaceAll('_', ' ');
-    final color = switch (status) {
-      'pending' => scheme.tertiary,
-      'assigned' => scheme.primary,
-      'completed' => scheme.secondary,
-      'cancelled' => scheme.error,
-      _ => scheme.outline,
-    };
-
-    return Chip(
-      label: Text(normalized),
-      labelStyle: TextStyle(color: color),
-      side: BorderSide(color: color.withValues(alpha: 0.5)),
-      backgroundColor: color.withValues(alpha: 0.08),
-    );
-  }
-}
-
-class _HireRequestFormResult {
-  const _HireRequestFormResult({
-    required this.title,
-    required this.purpose,
-    required this.workAddress,
-  });
-
-  final String title;
-  final String purpose;
-  final String? workAddress;
-}
-
-class HireRequestForm extends StatefulWidget {
-  const HireRequestForm({super.key});
+  final String defaultAddress;
 
   @override
-  State<HireRequestForm> createState() => _HireRequestFormState();
+  State<_HireFormSheet> createState() => _HireFormSheetState();
 }
 
-class _HireRequestFormState extends State<HireRequestForm> {
+class _HireFormSheetState extends State<_HireFormSheet> {
+  static const _presets = [
+    'Deep Yard Cleanup',
+    'Post-Event Waste Haul',
+    'Garden & Bulk Pruning',
+    'Garage / Move-Out Clearout',
+  ];
+  static const _slots = ['08:00 - 11:00', '11:00 - 14:00', '15:00 - 18:00'];
+
   final _formKey = GlobalKey<FormState>();
-  final _title = TextEditingController(text: 'Personal Work');
+  final _title = TextEditingController(text: 'Deep Yard Cleanup');
   final _purpose = TextEditingController();
-  final _workAddress = TextEditingController();
+  late final TextEditingController _address;
+  DateTime _date = DateTime.now().add(const Duration(days: 1));
+  String _slot = _slots.first;
+  bool _saving = false;
+  String _error = '';
+
+  @override
+  void initState() {
+    super.initState();
+    _address = TextEditingController(text: widget.defaultAddress);
+  }
 
   @override
   void dispose() {
     _title.dispose();
     _purpose.dispose();
-    _workAddress.dispose();
+    _address.dispose();
     super.dispose();
   }
 
-  void _submit() {
-    if (!_formKey.currentState!.validate()) {
-      return;
+  Future<void> _submit() async {
+    if (!_formKey.currentState!.validate()) return;
+    setState(() {
+      _saving = true;
+      _error = '';
+    });
+    try {
+      await context.read<PortalApi>().createHireRequest(
+            title: _title.text.trim(),
+            purpose: _purpose.text.trim(),
+            workAddress: _address.text.trim(),
+            scheduledFor: DateFormat('yyyy-MM-dd').format(_date),
+            scheduledSlot: _slot,
+          );
+      if (!mounted) return;
+      Navigator.pop(context, true);
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _error = e.toString().replaceFirst('Exception: ', ''));
+    } finally {
+      if (mounted) setState(() => _saving = false);
     }
-
-    Navigator.pop(
-      context,
-      _HireRequestFormResult(
-        title: _title.text.trim(),
-        purpose: _purpose.text.trim(),
-        workAddress: _workAddress.text.trim().isEmpty ? null : _workAddress.text.trim(),
-      ),
-    );
   }
 
   @override
   Widget build(BuildContext context) {
+    final p = AppTheme.paletteOf(context);
     return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
-      child: Form(
-        key: _formKey,
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Text(
-              'Request a worker',
-              style: Theme.of(context).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w700),
-            ),
-            const SizedBox(height: 12),
-            TextFormField(
-              controller: _title,
-              decoration: const InputDecoration(labelText: 'Title'),
-              validator: (v) => (v ?? '').trim().isEmpty ? 'Title is required.' : null,
-            ),
-            const SizedBox(height: 12),
-            TextFormField(
-              controller: _purpose,
-              minLines: 3,
-              maxLines: 6,
-              decoration: const InputDecoration(labelText: 'Purpose'),
-              validator: (v) => (v ?? '').trim().isEmpty ? 'Purpose is required.' : null,
-            ),
-            const SizedBox(height: 12),
-            TextFormField(
-              controller: _workAddress,
-              decoration: const InputDecoration(labelText: 'Work address (optional)'),
-            ),
-            const SizedBox(height: 14),
-            FilledButton.icon(
-              onPressed: _submit,
-              icon: const Icon(Icons.send_outlined),
-              label: const Text('Submit'),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-class _WorkerPickerDialog extends StatefulWidget {
-  const _WorkerPickerDialog({required this.workers});
-
-  final List<User> workers;
-
-  @override
-  State<_WorkerPickerDialog> createState() => _WorkerPickerDialogState();
-}
-
-class _WorkerPickerDialogState extends State<_WorkerPickerDialog> {
-  int? _selectedWorkerId;
-
-  @override
-  Widget build(BuildContext context) {
-    return AlertDialog(
-      title: const Text('Select worker'),
-      content: SizedBox(
-        width: 420,
-        child: DropdownButtonFormField<int>(
-          initialValue: _selectedWorkerId,
-          decoration: const InputDecoration(labelText: 'Worker'),
-          items: widget.workers
-              .map(
-                (worker) => DropdownMenuItem<int>(
-                  value: worker.id,
-                  child: Text('${worker.firstName} ${worker.lastName} (${worker.mobile})'),
+      padding: EdgeInsets.only(bottom: MediaQuery.of(context).viewInsets.bottom),
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.fromLTRB(20, 4, 20, 28),
+        child: Form(
+          key: _formKey,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text('Book a Cleanup Specialist', style: Theme.of(context).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w800)),
+              const SizedBox(height: 12),
+              if (_error.isNotEmpty) ...[
+                Container(
+                  padding: const EdgeInsets.all(12),
+                  decoration: BoxDecoration(color: p.dangerSoft, borderRadius: BorderRadius.circular(12)),
+                  child: Text(_error, style: TextStyle(color: p.dangerInk, fontWeight: FontWeight.w600)),
                 ),
-              )
-              .toList(),
-          onChanged: (value) => setState(() => _selectedWorkerId = value),
+                const SizedBox(height: 12),
+              ],
+              Wrap(
+                spacing: 8,
+                runSpacing: 6,
+                children: _presets.map((preset) {
+                  return ChoiceChip(
+                    label: Text(preset),
+                    selected: _title.text == preset,
+                    onSelected: (_) => setState(() => _title.text = preset),
+                  );
+                }).toList(),
+              ),
+              const SizedBox(height: 12),
+              TextFormField(
+                controller: _title,
+                decoration: const InputDecoration(labelText: 'Service Title'),
+                validator: (v) => (v == null || v.trim().isEmpty) ? 'Enter a service title.' : null,
+              ),
+              const SizedBox(height: 12),
+              TextFormField(
+                controller: _purpose,
+                minLines: 2,
+                maxLines: 3,
+                decoration: const InputDecoration(labelText: 'Work Scope / Requirements'),
+                validator: (v) => (v == null || v.trim().isEmpty) ? 'Describe the work needed.' : null,
+              ),
+              const SizedBox(height: 12),
+              AddressAutocompleteField(
+                controller: _address,
+                labelText: 'Work Address',
+                validator: (v) => (v == null || v.trim().isEmpty) ? 'Enter the service address.' : null,
+              ),
+              const SizedBox(height: 12),
+              Row(
+                children: [
+                  OutlinedButton.icon(
+                    onPressed: () async {
+                      final picked = await showDatePicker(
+                        context: context,
+                        initialDate: _date,
+                        firstDate: DateTime.now(),
+                        lastDate: DateTime.now().add(const Duration(days: 60)),
+                      );
+                      if (picked != null && mounted) setState(() => _date = picked);
+                    },
+                    icon: const Icon(Icons.calendar_today_outlined, size: 17),
+                    label: Text(DateFormat('MMM d, yyyy').format(_date)),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 8),
+              Wrap(
+                spacing: 8,
+                children: _slots.map((s) {
+                  return ChoiceChip(
+                    label: Text(s),
+                    selected: _slot == s,
+                    onSelected: (_) => setState(() => _slot = s),
+                  );
+                }).toList(),
+              ),
+              const SizedBox(height: 18),
+              PrimaryButton(label: 'Submit Hire Request', loading: _saving, onPressed: _submit),
+            ],
+          ),
         ),
       ),
-      actions: [
-        TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancel')),
-        FilledButton(
-          onPressed: _selectedWorkerId == null ? null : () => Navigator.pop(context, _selectedWorkerId),
-          child: const Text('Assign'),
-        ),
-      ],
     );
   }
 }

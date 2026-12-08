@@ -1,10 +1,13 @@
 import 'package:flutter/material.dart';
-import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
 
+import '../../app/app_theme.dart';
+import '../../core/widgets/civic_ui.dart';
 import '../../models/user.dart';
 import '../../services/portal_api.dart';
+import 'admin_create_account_screen.dart';
 
+/// Admin Citizens / Field Workers Roster (`Screen 21` accounts view).
 class AdminAccountsScreen extends StatefulWidget {
   const AdminAccountsScreen({super.key, required this.managedRole});
 
@@ -26,118 +29,141 @@ class _AdminAccountsScreenState extends State<AdminAccountsScreen> {
     _load();
   }
 
-  @override
-  void dispose() {
-    super.dispose();
-  }
-
   Future<void> _load() async {
     setState(() {
       _loading = true;
       _error = '';
     });
-
     try {
-      final api = context.read<PortalApi>();
-      final users = await api.getUsers();
+      final list = await context.read<PortalApi>().getUsers(role: widget.managedRole);
       if (!mounted) return;
-      setState(() {
-        _users = users.where((u) => u.role == widget.managedRole).toList();
-      });
+      setState(() => _users = list.where((u) => u.role == widget.managedRole).toList());
     } catch (e) {
       if (!mounted) return;
-      setState(() {
-        _error = e.toString();
-      });
+      setState(() => _error = e.toString().replaceFirst('Exception: ', ''));
     } finally {
-      if (mounted) {
-        setState(() {
-          _loading = false;
-        });
-      }
+      if (mounted) setState(() => _loading = false);
     }
   }
 
   List<User> get _filtered {
     final q = _query.trim().toLowerCase();
     if (q.isEmpty) return _users;
-    return _users
-        .where(
-          (u) => [
-            '${u.firstName} ${u.lastName}',
-            u.email,
-            u.mobile,
-            u.address,
-          ].join(' ').toLowerCase().contains(q),
-        )
-        .toList();
+    return _users.where((u) {
+      return [
+        '#${u.id}',
+        u.fullName,
+        u.email,
+        u.mobile,
+        u.address,
+        u.workerSkills.join(' '),
+      ].join(' ').toLowerCase().contains(q);
+    }).toList();
+  }
+
+  Future<void> _create() async {
+    final created = await Navigator.push<bool>(
+      context,
+      MaterialPageRoute(
+        builder: (_) => AdminCreateAccountScreen(managedRole: widget.managedRole),
+      ),
+    );
+    if (created == true && mounted) await _load();
+  }
+
+  Future<void> _edit(User user) async {
+    final firstCtrl = TextEditingController(text: user.firstName);
+    final lastCtrl = TextEditingController(text: user.lastName);
+    final mobileCtrl = TextEditingController(text: user.mobile);
+    final addrCtrl = TextEditingController(text: user.address);
+    final skillsCtrl = TextEditingController(text: user.workerSkills.join(', '));
+
+    final saved = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text('Edit ${user.fullName}'),
+        content: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              TextField(controller: firstCtrl, decoration: const InputDecoration(labelText: 'First Name')),
+              const SizedBox(height: 8),
+              TextField(controller: lastCtrl, decoration: const InputDecoration(labelText: 'Last Name')),
+              const SizedBox(height: 8),
+              TextField(controller: mobileCtrl, decoration: const InputDecoration(labelText: 'Mobile')),
+              const SizedBox(height: 8),
+              TextField(controller: addrCtrl, decoration: const InputDecoration(labelText: 'Address')),
+              if (user.role == 'worker') ...[
+                const SizedBox(height: 8),
+                TextField(
+                  controller: skillsCtrl,
+                  decoration: const InputDecoration(labelText: 'Skills (comma separated)'),
+                ),
+              ],
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Cancel')),
+          FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('Save')),
+        ],
+      ),
+    );
+    if (saved != true || !mounted) return;
+    try {
+      await context.read<PortalApi>().updateUser(user.id, {
+        'firstName': firstCtrl.text.trim(),
+        'lastName': lastCtrl.text.trim(),
+        'mobile': mobileCtrl.text.trim(),
+        'address': addrCtrl.text.trim(),
+        if (user.role == 'worker')
+          'workerSkills': skillsCtrl.text
+              .split(',')
+              .map((s) => s.trim())
+              .where((s) => s.isNotEmpty)
+              .toList(),
+      });
+      if (mounted) await _load();
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(e.toString().replaceFirst('Exception: ', ''))),
+        );
+      }
+    }
   }
 
   Future<void> _delete(User user) async {
-    final api = context.read<PortalApi>();
     final confirm = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
         title: const Text('Delete account?'),
-        content: Text('Delete ${user.firstName} ${user.lastName}?'),
+        content: Text('Delete ${user.fullName} (#${user.id})?'),
         actions: [
           TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Cancel')),
           FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('Delete')),
         ],
       ),
     );
-
-    if (confirm != true) return;
-
+    if (confirm != true || !mounted) return;
     try {
-      await api.deleteUser(user.id);
-      if (!mounted) return;
-      await _load();
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Deleted')),
-      );
+      await context.read<PortalApi>().deleteUser(user.id);
+      if (mounted) await _load();
     } catch (e) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.toString())));
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(e.toString().replaceFirst('Exception: ', ''))),
+        );
+      }
     }
-  }
-
-  Future<void> _edit(User user) async {
-    final api = context.read<PortalApi>();
-    final result = await showDialog<Map<String, dynamic>>(
-      context: context,
-      builder: (context) => _EditUserDialog(user: user),
-    );
-
-    if (result == null) return;
-
-    try {
-      await api.updateUser(user.id, result);
-      if (!mounted) return;
-      await _load();
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Updated')),
-      );
-    } catch (e) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.toString())));
-    }
-  }
-
-  String _titleCase(String value) {
-    if (value.isEmpty) return value;
-    return '${value[0].toUpperCase()}${value.substring(1)}';
   }
 
   @override
   Widget build(BuildContext context) {
-    if (_loading) {
-      return const Center(child: CircularProgressIndicator());
-    }
-
-    if (_error.isNotEmpty && _users.isEmpty) {
+    final p = AppTheme.paletteOf(context);
+    final isWorker = widget.managedRole == 'worker';
+    if (_loading) return const Center(child: CircularProgressIndicator());
+    if (_error.isNotEmpty) {
       return Center(
         child: Padding(
           padding: const EdgeInsets.all(24),
@@ -146,218 +172,120 @@ class _AdminAccountsScreenState extends State<AdminAccountsScreen> {
             children: [
               Text(_error, textAlign: TextAlign.center),
               const SizedBox(height: 12),
-              FilledButton.icon(
-                onPressed: _load,
-                icon: const Icon(Icons.refresh),
-                label: const Text('Retry'),
-              ),
+              FilledButton.icon(onPressed: _load, icon: const Icon(Icons.refresh), label: const Text('Retry')),
             ],
           ),
         ),
       );
     }
 
-    final title = widget.managedRole == 'worker' ? 'Worker Management' : 'User Management';
-
+    final items = _filtered;
     return RefreshIndicator(
       onRefresh: _load,
       child: ListView(
-        padding: const EdgeInsets.all(16),
+        padding: const EdgeInsets.fromLTRB(16, 16, 16, 28),
         children: [
-          Row(
-            children: [
-              Expanded(
-                child: Text(
-                  title,
-                  style: Theme.of(context).textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.w700),
-                ),
-              ),
-              FilledButton.icon(
-                onPressed: () async {
-                  final created = await context.push<bool>(
-                    widget.managedRole == 'worker' ? '/admin-panel/workers/new' : '/admin-panel/users/new',
-                  );
-                  if (created == true && mounted) {
-                    await _load();
-                  }
-                },
-                icon: const Icon(Icons.person_add_alt_1),
-                label: Text('Create ${_titleCase(widget.managedRole)}'),
-              ),
-            ],
+          SectionHeader(
+            title: isWorker ? 'Field Workers (${_users.length})' : 'Citizen Accounts (${_users.length})',
+            trailing: FilledButton.icon(
+              onPressed: _create,
+              icon: const Icon(Icons.person_add_alt_1_outlined, size: 18),
+              label: const Text('Create'),
+            ),
           ),
           const SizedBox(height: 12),
           TextField(
-            decoration: const InputDecoration(
-              labelText: 'Search',
-              prefixIcon: Icon(Icons.search),
-            ),
             onChanged: (v) => setState(() => _query = v),
+            decoration: const InputDecoration(
+              hintText: 'Search name, email, phone, or ID...',
+              prefixIcon: Icon(Icons.search_rounded),
+              isDense: true,
+            ),
           ),
           const SizedBox(height: 12),
-          if (_filtered.isEmpty)
-            const Card(
-              child: Padding(
-                padding: EdgeInsets.all(16),
-                child: Text('No accounts found.'),
-              ),
-            )
+          if (items.isEmpty)
+            SurfaceCard(child: Text('No matching accounts.', style: TextStyle(color: p.mutedFg)))
           else
-            ..._filtered.map(
-              (u) => Padding(
-                padding: const EdgeInsets.only(bottom: 10),
-                child: Card(
-                  child: ListTile(
-                    leading: CircleAvatar(child: Text(u.firstName.isEmpty ? 'U' : u.firstName[0].toUpperCase())),
-                    title: Text('${u.firstName} ${u.lastName}'.trim()),
-                    subtitle: Text('${u.email}\n${u.mobile}\n${u.address}'),
-                    isThreeLine: true,
-                    trailing: Wrap(
-                      spacing: 4,
+            ...items.map((u) => Padding(
+                  padding: const EdgeInsets.only(bottom: 10),
+                  child: SurfaceCard(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        IconButton(
-                          tooltip: 'Edit',
-                          onPressed: () => _edit(u),
-                          icon: const Icon(Icons.edit_outlined),
+                        Row(
+                          children: [
+                            CircleAvatar(
+                              radius: 19,
+                              backgroundColor: isWorker ? p.brandSoft : p.primarySoft,
+                              child: Text(
+                                u.initials,
+                                style: TextStyle(
+                                  fontWeight: FontWeight.w800,
+                                  color: isWorker ? p.brandInk : p.primary,
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: 10),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text('${u.fullName} (#${u.id})', style: const TextStyle(fontWeight: FontWeight.w800)),
+                                  Text('${u.email} · ${u.mobile}', style: TextStyle(fontSize: 12, color: p.mutedFg)),
+                                ],
+                              ),
+                            ),
+                            if (isWorker) StatusBadge(status: u.isWorkerOnlineRecent ? 'online' : 'offline'),
+                          ],
                         ),
-                        IconButton(
-                          tooltip: 'Delete',
-                          onPressed: () => _delete(u),
-                          icon: const Icon(Icons.delete_outline),
+                        const SizedBox(height: 6),
+                        Text(u.address, style: TextStyle(fontSize: 12.5, color: p.mutedFg)),
+                        if (isWorker && (u.ratingCount > 0 || u.workerSkills.isNotEmpty)) ...[
+                          const SizedBox(height: 8),
+                          Wrap(
+                            spacing: 6,
+                            runSpacing: 6,
+                            children: [
+                              if (u.ratingCount > 0)
+                                Container(
+                                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                                  decoration: BoxDecoration(color: p.warningSoft, borderRadius: BorderRadius.circular(999)),
+                                  child: Text(
+                                    '★ ${u.ratingAverage.toStringAsFixed(1)} (${u.ratingCount})',
+                                    style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: p.warningInk),
+                                  ),
+                                ),
+                              ...u.workerSkills.map((s) => Container(
+                                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                                    decoration: BoxDecoration(color: p.subtleCard, borderRadius: BorderRadius.circular(999)),
+                                    child: Text(s, style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w600)),
+                                  )),
+                            ],
+                          ),
+                        ],
+                        const SizedBox(height: 10),
+                        Row(
+                          mainAxisAlignment: MainAxisAlignment.end,
+                          children: [
+                            OutlinedButton.icon(
+                              onPressed: () => _edit(u),
+                              icon: const Icon(Icons.edit_outlined, size: 16),
+                              label: const Text('Edit'),
+                            ),
+                            const SizedBox(width: 8),
+                            OutlinedButton.icon(
+                              onPressed: () => _delete(u),
+                              icon: Icon(Icons.delete_outline, size: 16, color: p.dangerInk),
+                              label: Text('Delete', style: TextStyle(color: p.dangerInk)),
+                            ),
+                          ],
                         ),
                       ],
                     ),
                   ),
-                ),
-              ),
-            ),
+                )),
         ],
       ),
-    );
-  }
-}
-
-class _EditUserDialog extends StatefulWidget {
-  const _EditUserDialog({required this.user});
-
-  final User user;
-
-  @override
-  State<_EditUserDialog> createState() => _EditUserDialogState();
-}
-
-class _EditUserDialogState extends State<_EditUserDialog> {
-  final _formKey = GlobalKey<FormState>();
-  late final TextEditingController _firstName;
-  late final TextEditingController _lastName;
-  late final TextEditingController _mobile;
-  late final TextEditingController _email;
-  late final TextEditingController _address;
-  String _gender = 'Other';
-
-  @override
-  void initState() {
-    super.initState();
-    _firstName = TextEditingController(text: widget.user.firstName);
-    _lastName = TextEditingController(text: widget.user.lastName);
-    _gender = widget.user.gender.isEmpty ? 'Other' : widget.user.gender;
-    _mobile = TextEditingController(text: widget.user.mobile);
-    _email = TextEditingController(text: widget.user.email);
-    _address = TextEditingController(text: widget.user.address);
-  }
-
-  @override
-  void dispose() {
-    _firstName.dispose();
-    _lastName.dispose();
-    _mobile.dispose();
-    _email.dispose();
-    _address.dispose();
-    super.dispose();
-  }
-
-  void _submit() {
-    if (!_formKey.currentState!.validate()) {
-      return;
-    }
-
-    Navigator.pop<Map<String, dynamic>>(context, {
-      'firstName': _firstName.text.trim(),
-      'lastName': _lastName.text.trim(),
-      'gender': _gender,
-      'mobile': _mobile.text.trim(),
-      'email': _email.text.trim(),
-      'address': _address.text.trim(),
-      'role': widget.user.role,
-    });
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return AlertDialog(
-      title: const Text('Edit account'),
-      content: SizedBox(
-        width: 520,
-        child: Form(
-          key: _formKey,
-          child: SingleChildScrollView(
-            child: Column(
-              children: [
-                TextFormField(
-                  controller: _firstName,
-                  decoration: const InputDecoration(labelText: 'First name'),
-                  validator: (v) => (v ?? '').trim().isEmpty ? 'Required' : null,
-                ),
-                const SizedBox(height: 10),
-                TextFormField(
-                  controller: _lastName,
-                  decoration: const InputDecoration(labelText: 'Last name'),
-                  validator: (v) => (v ?? '').trim().isEmpty ? 'Required' : null,
-                ),
-                const SizedBox(height: 10),
-                DropdownButtonFormField<String>(
-                  key: ValueKey(_gender),
-                  initialValue: _gender,
-                  decoration: const InputDecoration(labelText: 'Gender'),
-                  items: const [
-                    DropdownMenuItem(value: 'Male', child: Text('Male')),
-                    DropdownMenuItem(value: 'Female', child: Text('Female')),
-                    DropdownMenuItem(value: 'Other', child: Text('Other')),
-                  ],
-                  onChanged: (value) => setState(() => _gender = value ?? 'Other'),
-                ),
-                const SizedBox(height: 10),
-                TextFormField(
-                  controller: _mobile,
-                  decoration: const InputDecoration(labelText: 'Mobile'),
-                  validator: (v) => (v ?? '').trim().isEmpty ? 'Required' : null,
-                ),
-                const SizedBox(height: 10),
-                TextFormField(
-                  controller: _email,
-                  decoration: const InputDecoration(labelText: 'Email'),
-                  validator: (v) {
-                    final value = (v ?? '').trim();
-                    if (value.isEmpty) return 'Required';
-                    if (!value.contains('@')) return 'Invalid email';
-                    return null;
-                  },
-                ),
-                const SizedBox(height: 10),
-                TextFormField(
-                  controller: _address,
-                  decoration: const InputDecoration(labelText: 'Address'),
-                  validator: (v) => (v ?? '').trim().isEmpty ? 'Required' : null,
-                ),
-              ],
-            ),
-          ),
-        ),
-      ),
-      actions: [
-        TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancel')),
-        FilledButton(onPressed: _submit, child: const Text('Save')),
-      ],
     );
   }
 }

@@ -1,9 +1,13 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
+import '../../app/app_theme.dart';
+import '../../core/widgets/civic_ui.dart';
+import '../../core/widgets/primary_button.dart';
 import '../../models/user.dart';
 import '../../services/portal_api.dart';
 
+/// Admin Broadcast Desk (`Screen 22`) supporting Broadcast, Citizens, Workers, or Specific User.
 class AdminBroadcastScreen extends StatefulWidget {
   const AdminBroadcastScreen({super.key});
 
@@ -19,9 +23,9 @@ class _AdminBroadcastScreenState extends State<AdminBroadcastScreen> {
   bool _loading = true;
   bool _sending = false;
   String _error = '';
+  String _audience = 'all'; // all, user, worker, single
   List<User> _users = [];
   int? _targetUserId;
-  final _targetUserFieldKey = GlobalKey<FormFieldState<int?>>();
 
   @override
   void initState() {
@@ -37,38 +41,23 @@ class _AdminBroadcastScreenState extends State<AdminBroadcastScreen> {
   }
 
   Future<void> _load() async {
-    setState(() {
-      _loading = true;
-      _error = '';
-    });
-
+    setState(() => _loading = true);
     try {
-      final api = context.read<PortalApi>();
-      final users = await api.getUsers();
-      if (!mounted) return;
-      setState(() {
-        _users = users;
-      });
+      final list = await context.read<PortalApi>().getUsers();
+      if (mounted) setState(() => _users = list);
     } catch (e) {
-      if (!mounted) return;
-      setState(() {
-        _error = e.toString();
-      });
+      if (mounted) setState(() => _error = e.toString().replaceFirst('Exception: ', ''));
     } finally {
-      if (mounted) {
-        setState(() {
-          _loading = false;
-        });
-      }
+      if (mounted) setState(() => _loading = false);
     }
   }
 
   Future<void> _send() async {
-    if (!_formKey.currentState!.validate()) {
+    if (!_formKey.currentState!.validate()) return;
+    if (_audience == 'single' && _targetUserId == null) {
+      setState(() => _error = 'Choose a recipient user or change audience.');
       return;
     }
-
-    final api = context.read<PortalApi>();
 
     setState(() {
       _sending = true;
@@ -76,127 +65,113 @@ class _AdminBroadcastScreenState extends State<AdminBroadcastScreen> {
     });
 
     try {
-      await api.sendNotification(
+      await context.read<PortalApi>().sendNotification(
             title: _title.text.trim(),
             message: _message.text.trim(),
-            userId: _targetUserId,
+            userId: _audience == 'single' ? _targetUserId : null,
+            targetRole: (_audience == 'user' || _audience == 'worker') ? _audience : null,
           );
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Notification sent')),
-      );
       _title.clear();
       _message.clear();
-      _targetUserId = null;
-      _targetUserFieldKey.currentState?.didChange(null);
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Announcement dispatched!')),
+      );
     } catch (e) {
       if (!mounted) return;
-      setState(() {
-        _error = e.toString();
-      });
+      setState(() => _error = e.toString().replaceFirst('Exception: ', ''));
     } finally {
-      if (mounted) {
-        setState(() {
-          _sending = false;
-        });
-      }
+      if (mounted) setState(() => _sending = false);
     }
   }
 
   @override
   Widget build(BuildContext context) {
-    if (_loading) {
-      return const Center(child: CircularProgressIndicator());
-    }
-
-    if (_error.isNotEmpty && _users.isEmpty) {
-      return Center(
-        child: Padding(
-          padding: const EdgeInsets.all(24),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Text(_error, textAlign: TextAlign.center),
-              const SizedBox(height: 12),
-              FilledButton.icon(
-                onPressed: _load,
-                icon: const Icon(Icons.refresh),
-                label: const Text('Retry'),
-              ),
-            ],
-          ),
-        ),
-      );
-    }
+    final p = AppTheme.paletteOf(context);
+    if (_loading) return const Center(child: CircularProgressIndicator());
 
     return ListView(
-      padding: const EdgeInsets.all(16),
+      padding: const EdgeInsets.fromLTRB(16, 16, 16, 28),
       children: [
-        Text(
-          'Broadcast Desk',
-          style: Theme.of(context).textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.w700),
+        const SectionHeader(
+          title: 'Broadcast Desk',
+          subtitle: 'Send citywide alerts, citizen notices, or worker crew bulletins',
         ),
-        const SizedBox(height: 12),
-        Card(
-          child: Padding(
-            padding: const EdgeInsets.all(16),
-            child: Form(
-              key: _formKey,
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
+        const SizedBox(height: 14),
+        SurfaceCard(
+          child: Form(
+            key: _formKey,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                if (_error.isNotEmpty) ...[
+                  Container(
+                    padding: const EdgeInsets.all(12),
+                    decoration: BoxDecoration(color: p.dangerSoft, borderRadius: BorderRadius.circular(12)),
+                    child: Text(_error, style: TextStyle(color: p.dangerInk, fontWeight: FontWeight.w600)),
+                  ),
+                  const SizedBox(height: 12),
+                ],
+                Text('Target Audience', style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: p.mutedFg)),
+                const SizedBox(height: 8),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 6,
+                  children: [
+                    _chip('all', 'All Users'),
+                    _chip('user', 'Citizens Only'),
+                    _chip('worker', 'Workers Only'),
+                    _chip('single', 'Specific Account'),
+                  ],
+                ),
+                if (_audience == 'single') ...[
+                  const SizedBox(height: 12),
                   DropdownButtonFormField<int?>(
-                    key: _targetUserFieldKey,
                     initialValue: _targetUserId,
-                    decoration: const InputDecoration(labelText: 'Target user (optional)'),
-                    items: [
-                      const DropdownMenuItem<int?>(
-                        value: null,
-                        child: Text('All users (broadcast)'),
-                      ),
-                      ..._users.map(
-                        (u) => DropdownMenuItem<int?>(
-                          value: u.id,
-                          child: Text('#${u.id} ${u.firstName} ${u.lastName} (${u.role})'),
-                        ),
-                      ),
-                    ],
-                    onChanged: _sending ? null : (v) => _targetUserId = v,
-                  ),
-                  const SizedBox(height: 12),
-                  TextFormField(
-                    controller: _title,
-                    decoration: const InputDecoration(labelText: 'Title'),
-                    validator: (v) => (v ?? '').trim().isEmpty ? 'Title is required.' : null,
-                  ),
-                  const SizedBox(height: 12),
-                  TextFormField(
-                    controller: _message,
-                    minLines: 3,
-                    maxLines: 6,
-                    decoration: const InputDecoration(labelText: 'Message'),
-                    validator: (v) => (v ?? '').trim().isEmpty ? 'Message is required.' : null,
-                  ),
-                  const SizedBox(height: 12),
-                  if (_error.isNotEmpty)
-                    Text(
-                      _error,
-                      style: TextStyle(color: Theme.of(context).colorScheme.error),
-                    ),
-                  const SizedBox(height: 12),
-                  FilledButton.icon(
-                    onPressed: _sending ? null : _send,
-                    icon: _sending
-                        ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2.2))
-                        : const Icon(Icons.send_outlined),
-                    label: const Text('Send'),
+                    decoration: const InputDecoration(labelText: 'Select Recipient'),
+                    items: _users
+                        .map((u) => DropdownMenuItem<int?>(
+                              value: u.id,
+                              child: Text('#${u.id} · ${u.fullName} (${u.role})'),
+                            ))
+                        .toList(),
+                    onChanged: (v) => setState(() => _targetUserId = v),
                   ),
                 ],
-              ),
+                const SizedBox(height: 12),
+                TextFormField(
+                  controller: _title,
+                  decoration: const InputDecoration(labelText: 'Alert Headline'),
+                  validator: (v) => (v == null || v.trim().isEmpty) ? 'Enter a title' : null,
+                ),
+                const SizedBox(height: 12),
+                TextFormField(
+                  controller: _message,
+                  minLines: 3,
+                  maxLines: 5,
+                  decoration: const InputDecoration(labelText: 'Message Content'),
+                  validator: (v) => (v == null || v.trim().isEmpty) ? 'Enter a message' : null,
+                ),
+                const SizedBox(height: 18),
+                PrimaryButton(
+                  label: 'Send Announcement',
+                  icon: Icons.campaign_rounded,
+                  loading: _sending,
+                  onPressed: _send,
+                ),
+              ],
             ),
           ),
         ),
       ],
+    );
+  }
+
+  Widget _chip(String value, String label) {
+    return ChoiceChip(
+      label: Text(label),
+      selected: _audience == value,
+      onSelected: (_) => setState(() => _audience = value),
     );
   }
 }

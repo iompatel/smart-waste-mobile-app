@@ -1,14 +1,18 @@
 import 'package:flutter/material.dart';
-import 'package:image_picker/image_picker.dart';
+import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
-import 'dart:convert';
-import 'dart:typed_data';
-import 'package:url_launcher/url_launcher.dart';
 
-import '../../features/auth/auth_controller.dart';
+import '../../app/app_theme.dart';
+import '../../core/widgets/civic_ui.dart';
 import '../../models/ticket.dart';
+import '../../models/user.dart';
 import '../../services/portal_api.dart';
+import '../auth/auth_controller.dart';
+import 'report_waste_sheet.dart';
+import 'ticket_detail_sheet.dart';
+import 'worker_handover_sheet.dart';
 
+/// Unified Tickets (Citizen `08`), Route Queue (Worker `15`), and Dispatch Oversight (Admin).
 class TicketsScreen extends StatefulWidget {
   const TicketsScreen({super.key});
 
@@ -18,8 +22,11 @@ class TicketsScreen extends StatefulWidget {
 
 class _TicketsScreenState extends State<TicketsScreen> {
   List<Ticket> _tickets = [];
+  List<User> _workers = [];
   bool _loading = true;
   String _error = '';
+  String _filter = 'all';
+  String _search = '';
 
   @override
   void initState() {
@@ -35,134 +42,181 @@ class _TicketsScreenState extends State<TicketsScreen> {
 
     try {
       final api = context.read<PortalApi>();
-      final tickets = await api.getTickets();
+      final role = context.read<AuthController>().currentUser?.role;
+      final tickets = await api.getTickets(includeMedia: true);
+      final workers = role == 'admin' ? await api.getUsers(role: 'worker') : const <User>[];
       if (!mounted) return;
       setState(() {
         _tickets = tickets;
+        _workers = workers;
       });
     } catch (e) {
       if (!mounted) return;
-      setState(() {
-        _error = e.toString();
-      });
+      setState(() => _error = e.toString().replaceFirst('Exception: ', ''));
     } finally {
+      if (mounted) setState(() => _loading = false);
+    }
+  }
+
+  List<Ticket> get _filtered {
+    final q = _search.trim().toLowerCase();
+    return _tickets.where((t) {
+      final matchesFilter = switch (_filter) {
+        'open' => t.status == 'pending' || t.status == 'assigned' || t.status == 'accepted',
+        'in_progress' => t.status == 'in_progress',
+        'completed' => t.status == 'completed',
+        'cancelled' => t.status == 'cancelled',
+        _ => true,
+      };
+      if (!matchesFilter) return false;
+      if (q.isEmpty) return true;
+      return [
+        t.ticketCode,
+        t.wasteType,
+        t.description,
+        t.locationAddress,
+      ].join(' ').toLowerCase().contains(q);
+    }).toList();
+  }
+
+  Future<void> _openCreateOrEdit([Ticket? existing]) async {
+    final user = context.read<AuthController>().currentUser;
+    final changed = await ReportWasteSheet.show(
+      context,
+      existingTicket: existing,
+      defaultAddress: user?.address ?? '',
+    );
+    if (changed == true && mounted) {
+      await _load();
       if (mounted) {
-        setState(() {
-          _loading = false;
-        });
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(existing == null ? 'Report submitted' : 'Ticket updated')),
+        );
       }
     }
   }
 
-  Future<void> _openTicketForm({Ticket? ticket}) async {
-    final auth = context.read<AuthController>();
-    final api = context.read<PortalApi>();
-    final user = auth.currentUser;
-    if (user == null) return;
-
-    final result = await showModalBottomSheet<_TicketFormResult>(
-      context: context,
-      isScrollControlled: true,
-      showDragHandle: true,
-      builder: (context) => Padding(
-        padding: EdgeInsets.only(
-          bottom: MediaQuery.of(context).viewInsets.bottom,
-        ),
-        child: SingleChildScrollView(
-          child: TicketForm(
-            initial: ticket,
-            defaultLocation: user.address,
-          ),
-        ),
-      ),
-    );
-
-    if (result == null) return;
-
+  Future<void> _workerTransition(Ticket ticket, String nextStatus) async {
     try {
-      if (ticket == null) {
-        await api.createTicket(result.payload);
-      } else {
-        await api.updateTicket(ticket.id, result.payload);
+      if (nextStatus == 'completed') {
+        final done = await WorkerHandoverSheet.show(context, ticket);
+        if (done != null && mounted) {
+          await _load();
+          if (mounted) {
+            ScaffoldMessenger.of(context).showSnackBar(
+              SnackBar(content: Text('${ticket.ticketCode} completed with OTP & after-photo')),
+            );
+          }
+        }
+        return;
       }
+      if (nextStatus == 'cancelled') {
+        final cancelled = await WorkerCancelSheet.show(context, ticket);
+        if (cancelled != null && mounted) {
+          await _load();
+        }
+        return;
+      }
+
+      await context.read<PortalApi>().updateTicketStatus(
+            ticketId: ticket.id,
+            status: nextStatus,
+          );
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Ticket saved')),
-      );
       await _load();
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('${ticket.ticketCode} marked $nextStatus')),
+        );
+      }
     } catch (e) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(e.toString())),
+        SnackBar(content: Text(e.toString().replaceFirst('Exception: ', ''))),
       );
     }
   }
 
-  Future<void> _deleteTicket(Ticket ticket) async {
-    final api = context.read<PortalApi>();
+  Future<void> _citizenCancel(Ticket ticket) async {
+    final reasonController = TextEditingController();
     final confirm = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
-        title: const Text('Delete ticket?'),
-        content: Text('Delete ${ticket.ticketCode}? This cannot be undone.'),
+        title: Text('Cancel ${ticket.ticketCode}?'),
+        content: TextField(
+          controller: reasonController,
+          decoration: const InputDecoration(labelText: 'Optional reason'),
+        ),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Cancel')),
-          FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('Delete')),
+          TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Back')),
+          FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('Cancel Ticket')),
         ],
       ),
     );
-
     if (confirm != true) return;
 
     try {
-      await api.deleteTicket(ticket.id);
-      if (!mounted) return;
-      await _load();
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Ticket deleted')),
-      );
+      await context.read<PortalApi>().cancelTicket(
+            ticketId: ticket.id,
+            reason: reasonController.text.trim(),
+          );
+      if (mounted) await _load();
     } catch (e) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(e.toString())),
-      );
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(e.toString().replaceFirst('Exception: ', ''))),
+        );
+      }
     }
   }
 
-  Future<void> _markCompleted(Ticket ticket) async {
-    final api = context.read<PortalApi>();
+  Future<void> _adminAssignWorker(Ticket ticket) async {
+    if (_workers.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('No workers available to assign.')),
+      );
+      return;
+    }
+
+    final workerId = await showModalBottomSheet<int>(
+      context: context,
+      showDragHandle: true,
+      builder: (context) => ListView(
+        shrinkWrap: true,
+        padding: const EdgeInsets.fromLTRB(16, 4, 16, 24),
+        children: [
+          Text('Assign Worker to ${ticket.ticketCode}', style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800)),
+          const SizedBox(height: 10),
+          ..._workers.map((w) => ListTile(
+                leading: CircleAvatar(child: Text(w.initials)),
+                title: Text(w.fullName),
+                subtitle: Text('ID #${w.id} · ${w.isWorkerOnlineRecent ? 'Online' : 'Offline'}'),
+                trailing: StatusBadge(status: w.isWorkerOnlineRecent ? 'online' : 'offline'),
+                onTap: () => Navigator.pop(context, w.id),
+              )),
+        ],
+      ),
+    );
+    if (workerId == null || !mounted) return;
     try {
-      await api.updateTicket(ticket.id, {'status': 'completed'});
-      if (!mounted) return;
-      await _load();
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Ticket marked completed')),
-      );
+      await context.read<PortalApi>().assignTicket(ticketId: ticket.id, workerId: workerId);
+      if (mounted) await _load();
     } catch (e) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(e.toString())),
-      );
-    }
-  }
-
-  Future<void> _openDirections(String address) async {
-    final query = Uri.encodeComponent(address);
-    final url = Uri.parse('https://www.google.com/maps/search/?api=1&query=$query');
-    if (!await launchUrl(url, mode: LaunchMode.externalApplication)) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Unable to open Google Maps.')),
-      );
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(e.toString().replaceFirst('Exception: ', ''))),
+        );
+      }
     }
   }
 
   @override
   Widget build(BuildContext context) {
-    final user = context.watch<AuthController>().currentUser;
-    final role = user?.role;
+    final p = AppTheme.paletteOf(context);
+    final role = context.watch<AuthController>().currentUser?.role ?? 'user';
+    final isWorker = role == 'worker';
+    final isCitizen = role == 'user';
+    final isAdmin = role == 'admin';
 
     if (_loading) {
       return const Center(child: CircularProgressIndicator());
@@ -177,437 +231,266 @@ class _TicketsScreenState extends State<TicketsScreen> {
             children: [
               Text(_error, textAlign: TextAlign.center),
               const SizedBox(height: 12),
-              FilledButton.icon(
-                onPressed: _load,
-                icon: const Icon(Icons.refresh),
-                label: const Text('Retry'),
-              ),
+              FilledButton.icon(onPressed: _load, icon: const Icon(Icons.refresh), label: const Text('Retry')),
             ],
           ),
         ),
       );
     }
 
-    final canCreate = role == 'user';
-
-    return Stack(
-      children: [
-        RefreshIndicator(
-          onRefresh: _load,
-          child: ListView.separated(
-            padding: const EdgeInsets.all(16),
-            itemCount: _tickets.length + 1,
-            separatorBuilder: (_, _) => const SizedBox(height: 10),
-            itemBuilder: (context, index) {
-              if (index == 0) {
-                return _TicketsHeader(
-                  canCreate: canCreate,
-                  onCreate: () => _openTicketForm(),
-                );
-              }
-
-              final ticket = _tickets[index - 1];
-              final canEdit = role == 'user' && user != null && ticket.userId == user.id;
-              final canDelete = role == 'admin' || (role == 'user' && user != null && ticket.userId == user.id);
-              final canWorkerComplete = role == 'worker' && ticket.status != 'completed';
-
-                return Card(
-                child: Padding(
-                  padding: const EdgeInsets.all(14),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Row(
-                        children: [
-                          Expanded(
-                            child: Text(
-                              ticket.ticketCode,
-                              style: Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700),
-                            ),
-                          ),
-                          _StatusChip(status: ticket.status),
-                        ],
-                      ),
-                      const SizedBox(height: 6),
-                      Text(
-                        ticket.wasteType,
-                        style: Theme.of(context).textTheme.bodyMedium?.copyWith(fontWeight: FontWeight.w600),
-                      ),
-                      const SizedBox(height: 4),
-                      Text(ticket.description),
-                      const SizedBox(height: 8),
-                      Row(
-                        children: [
-                          const Icon(Icons.place_outlined, size: 18),
-                          const SizedBox(width: 6),
-                          Expanded(child: Text(ticket.locationAddress)),
-                          if (role != 'user')
-                            IconButton(
-                              tooltip: 'Directions',
-                              onPressed: () => _openDirections(ticket.locationAddress),
-                              icon: const Icon(Icons.directions_outlined),
-                            ),
-                        ],
-                      ),
-                      const SizedBox(height: 10),
-                      Row(
-                        children: [
-                          _PriorityChip(priority: ticket.priority),
-                          const Spacer(),
-                          if (ticket.mediaData != null && ticket.mediaData!.isNotEmpty)
-                            IconButton(
-                              tooltip: 'View attachment',
-                              onPressed: () => showDialog<void>(
-                                context: context,
-                                builder: (context) => _MediaPreviewDialog(dataUrl: ticket.mediaData!),
-                              ),
-                              icon: const Icon(Icons.image_outlined),
-                            ),
-                          if (canEdit)
-                            IconButton(
-                              tooltip: 'Edit',
-                              onPressed: () => _openTicketForm(ticket: ticket),
-                              icon: const Icon(Icons.edit_outlined),
-                            ),
-                          if (canDelete)
-                            IconButton(
-                              tooltip: 'Delete',
-                              onPressed: () => _deleteTicket(ticket),
-                              icon: const Icon(Icons.delete_outline),
-                            ),
-                          if (canWorkerComplete)
-                            FilledButton(
-                              onPressed: () => _markCompleted(ticket),
-                              child: const Text('Complete'),
-                            ),
-                        ],
-                      ),
-                    ],
-                  ),
-                ),
-              );
-            },
+    final items = _filtered;
+    return RefreshIndicator(
+      onRefresh: _load,
+      child: ListView(
+        padding: const EdgeInsets.fromLTRB(16, 16, 16, 24),
+        children: [
+          SectionHeader(
+            title: isWorker ? 'Field Route Queue' : isAdmin ? 'All Dispatch Tickets' : 'My Reports',
+            subtitle: '${items.length} ticket${items.length == 1 ? '' : 's'} shown',
+            trailing: isCitizen
+                ? FilledButton.icon(
+                    onPressed: () => _openCreateOrEdit(),
+                    icon: const Icon(Icons.add_rounded, size: 18),
+                    label: const Text('Report'),
+                  )
+                : null,
           ),
-        ),
-      ],
-    );
-  }
-}
-
-class _TicketsHeader extends StatelessWidget {
-  const _TicketsHeader({required this.canCreate, required this.onCreate});
-
-  final bool canCreate;
-  final VoidCallback onCreate;
-
-  @override
-  Widget build(BuildContext context) {
-    return Row(
-      children: [
-        Expanded(
-          child: Text(
-            'Tickets',
-            style: Theme.of(context).textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.w700),
+          const SizedBox(height: 12),
+          TextField(
+            onChanged: (v) => setState(() => _search = v),
+            decoration: const InputDecoration(
+              hintText: 'Search ticket code, waste type, or street...',
+              prefixIcon: Icon(Icons.search_rounded),
+              isDense: true,
+            ),
           ),
-        ),
-        if (canCreate)
-          FilledButton.icon(
-            onPressed: onCreate,
-            icon: const Icon(Icons.add),
-            label: const Text('New'),
-          ),
-      ],
-    );
-  }
-}
-
-class _StatusChip extends StatelessWidget {
-  const _StatusChip({required this.status});
-
-  final String status;
-
-  @override
-  Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
-    final normalized = status.replaceAll('_', ' ');
-    final color = switch (status) {
-      'pending' => scheme.tertiary,
-      'in_progress' => scheme.primary,
-      'completed' => scheme.secondary,
-      _ => scheme.outline,
-    };
-
-    return Chip(
-      label: Text(normalized),
-      labelStyle: TextStyle(color: color),
-      side: BorderSide(color: color.withValues(alpha: 0.5)),
-      backgroundColor: color.withValues(alpha: 0.08),
-    );
-  }
-}
-
-class _PriorityChip extends StatelessWidget {
-  const _PriorityChip({required this.priority});
-
-  final String priority;
-
-  @override
-  Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
-    final color = switch (priority) {
-      'high' => scheme.error,
-      'medium' => scheme.primary,
-      'low' => scheme.secondary,
-      _ => scheme.outline,
-    };
-
-    return Chip(
-      label: Text(priority.toUpperCase()),
-      labelStyle: TextStyle(color: color),
-      side: BorderSide(color: color.withValues(alpha: 0.5)),
-      backgroundColor: color.withValues(alpha: 0.08),
-    );
-  }
-}
-
-class _TicketFormResult {
-  const _TicketFormResult(this.payload);
-
-  final Map<String, dynamic> payload;
-}
-
-class TicketForm extends StatefulWidget {
-  const TicketForm({super.key, this.initial, required this.defaultLocation});
-
-  final Ticket? initial;
-  final String defaultLocation;
-
-  @override
-  State<TicketForm> createState() => _TicketFormState();
-}
-
-class _TicketFormState extends State<TicketForm> {
-  final _formKey = GlobalKey<FormState>();
-  final _picker = ImagePicker();
-
-  late final TextEditingController _wasteType;
-  late final TextEditingController _description;
-  late final TextEditingController _locationAddress;
-  String _priority = 'medium';
-  String? _mediaDataUrl;
-
-  final _wasteTypes = const [
-    'Dry Waste',
-    'Wet Waste',
-    'Mixed Waste',
-    'Plastic Waste',
-    'Paper Waste',
-    'Glass Waste',
-    'Metal Waste',
-    'Organic Waste',
-    'Medical Waste',
-    'E-Waste',
-    'Hazardous Waste',
-    'Construction & Debris',
-  ];
-
-  @override
-  void initState() {
-    super.initState();
-    final initial = widget.initial;
-    _wasteType = TextEditingController(text: initial?.wasteType ?? '');
-    _description = TextEditingController(text: initial?.description ?? '');
-    _locationAddress = TextEditingController(text: initial?.locationAddress ?? widget.defaultLocation);
-    _priority = initial?.priority ?? 'medium';
-    _mediaDataUrl = initial?.mediaData;
-  }
-
-  @override
-  void dispose() {
-    _wasteType.dispose();
-    _description.dispose();
-    _locationAddress.dispose();
-    super.dispose();
-  }
-
-  Future<void> _pickImage(ImageSource source) async {
-    final file = await _picker.pickImage(source: source, imageQuality: 85);
-    if (file == null) return;
-    final bytes = await file.readAsBytes();
-    final base64 = base64Encode(bytes);
-    final mime = _guessMime(file.name);
-    setState(() {
-      _mediaDataUrl = 'data:$mime;base64,$base64';
-    });
-  }
-
-  String _guessMime(String filename) {
-    final lower = filename.toLowerCase();
-    if (lower.endsWith('.png')) return 'image/png';
-    if (lower.endsWith('.webp')) return 'image/webp';
-    return 'image/jpeg';
-  }
-
-  void _submit() {
-    if (!_formKey.currentState!.validate()) {
-      return;
-    }
-
-    final payload = <String, dynamic>{
-      'wasteType': _wasteType.text.trim(),
-      'description': _description.text.trim(),
-      'locationAddress': _locationAddress.text.trim(),
-      'priority': _priority,
-      'mediaData': _mediaDataUrl,
-    };
-
-    Navigator.pop(context, _TicketFormResult(payload));
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
-
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
-      child: Form(
-        key: _formKey,
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Text(
-              widget.initial == null ? 'Create Ticket' : 'Edit Ticket',
-              style: Theme.of(context).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w700),
-            ),
-            const SizedBox(height: 12),
-            DropdownButtonFormField<String>(
-              initialValue: _wasteTypes.contains(_wasteType.text) ? _wasteType.text : null,
-              decoration: const InputDecoration(labelText: 'Waste type'),
-              items: _wasteTypes
-                  .map((type) => DropdownMenuItem(value: type, child: Text(type)))
-                  .toList(),
-              onChanged: (value) {
-                _wasteType.text = value ?? '';
-              },
-              validator: (value) => (value ?? '').isEmpty ? 'Waste type is required.' : null,
-            ),
-            const SizedBox(height: 12),
-            TextFormField(
-              controller: _description,
-              minLines: 3,
-              maxLines: 6,
-              decoration: const InputDecoration(labelText: 'Description'),
-              validator: (value) {
-                final text = (value ?? '').trim();
-                if (text.isEmpty) return 'Description is required.';
-                if (text.length < 10) return 'Description must be at least 10 characters.';
-                return null;
-              },
-            ),
-            const SizedBox(height: 12),
-            TextFormField(
-              controller: _locationAddress,
-              decoration: const InputDecoration(labelText: 'Location address'),
-              validator: (value) => (value ?? '').trim().isEmpty ? 'Location is required.' : null,
-            ),
-            const SizedBox(height: 12),
-            DropdownButtonFormField<String>(
-              initialValue: _priority,
-              decoration: const InputDecoration(labelText: 'Priority'),
-              items: const [
-                DropdownMenuItem(value: 'low', child: Text('Low')),
-                DropdownMenuItem(value: 'medium', child: Text('Medium')),
-                DropdownMenuItem(value: 'high', child: Text('High')),
-              ],
-              onChanged: (value) => _priority = value ?? 'medium',
-            ),
-            const SizedBox(height: 12),
-            Row(
+          const SizedBox(height: 10),
+          SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            child: Row(
               children: [
-                FilledButton.tonalIcon(
-                  onPressed: () => _pickImage(ImageSource.gallery),
-                  icon: const Icon(Icons.photo_library_outlined),
-                  label: const Text('Gallery'),
+                _filterChip('all', 'All (${_tickets.length})'),
+                const SizedBox(width: 8),
+                _filterChip('open', 'Open'),
+                const SizedBox(width: 8),
+                _filterChip('in_progress', 'In Progress'),
+                const SizedBox(width: 8),
+                _filterChip('completed', 'Completed'),
+                const SizedBox(width: 8),
+                _filterChip('cancelled', 'Cancelled'),
+              ],
+            ),
+          ),
+          const SizedBox(height: 14),
+          if (items.isEmpty)
+            SurfaceCard(
+              child: Column(
+                children: [
+                  Icon(Icons.inbox_outlined, size: 34, color: p.mutedFg),
+                  const SizedBox(height: 8),
+                  Text('No matching tickets found.', style: TextStyle(color: p.mutedFg, fontWeight: FontWeight.w600)),
+                ],
+              ),
+            )
+          else
+            ...items.map((ticket) => Padding(
+                  padding: const EdgeInsets.only(bottom: 12),
+                  child: _TicketCard(
+                    ticket: ticket,
+                    role: role,
+                    onTap: () => TicketDetailSheet.show(context, ticket).then((_) => _load()),
+                    onEdit: isCitizen && (ticket.status == 'pending' || ticket.status == 'assigned')
+                        ? () => _openCreateOrEdit(ticket)
+                        : null,
+                    onCitizenCancel: isCitizen && (ticket.status == 'pending' || ticket.status == 'assigned')
+                        ? () => _citizenCancel(ticket)
+                        : null,
+                    onWorkerAccept: isWorker && (ticket.status == 'pending' || ticket.status == 'assigned')
+                        ? () => _workerTransition(ticket, 'accepted')
+                        : null,
+                    onWorkerStart: isWorker && ticket.status == 'accepted'
+                        ? () => _workerTransition(ticket, 'in_progress')
+                        : null,
+                    onWorkerComplete: isWorker && ticket.status == 'in_progress'
+                        ? () => _workerTransition(ticket, 'completed')
+                        : null,
+                    onWorkerCancel: isWorker && !ticket.isClosed
+                        ? () => _workerTransition(ticket, 'cancelled')
+                        : null,
+                    onAdminAssign: isAdmin && (ticket.status == 'pending' || ticket.status == 'assigned')
+                        ? () => _adminAssignWorker(ticket)
+                        : null,
+                  ),
+                )),
+        ],
+      ),
+    );
+  }
+
+  Widget _filterChip(String id, String label) {
+    return ChoiceChip(
+      label: Text(label),
+      selected: _filter == id,
+      onSelected: (_) => setState(() => _filter = id),
+    );
+  }
+}
+
+class _TicketCard extends StatelessWidget {
+  const _TicketCard({
+    required this.ticket,
+    required this.role,
+    required this.onTap,
+    this.onEdit,
+    this.onCitizenCancel,
+    this.onWorkerAccept,
+    this.onWorkerStart,
+    this.onWorkerComplete,
+    this.onWorkerCancel,
+    this.onAdminAssign,
+  });
+
+  final Ticket ticket;
+  final String role;
+  final VoidCallback onTap;
+  final VoidCallback? onEdit;
+  final VoidCallback? onCitizenCancel;
+  final VoidCallback? onWorkerAccept;
+  final VoidCallback? onWorkerStart;
+  final VoidCallback? onWorkerComplete;
+  final VoidCallback? onWorkerCancel;
+  final VoidCallback? onAdminAssign;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = AppTheme.paletteOf(context);
+    final showOtp = role == 'user' &&
+        ticket.status == 'in_progress' &&
+        (ticket.completionCode?.isNotEmpty ?? false);
+    final scheduledDt = DateTime.tryParse(ticket.scheduledFor ?? '');
+
+    return SurfaceCard(
+      onTap: onTap,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Text(ticket.ticketCode, style: AppTheme.monoStyle(context, size: 12.5)),
+              const Spacer(),
+              PriorityBadge(priority: ticket.priority),
+              const SizedBox(width: 6),
+              StatusBadge(status: ticket.status),
+            ],
+          ),
+          const SizedBox(height: 10),
+          Text(
+            '${ticket.wasteType} · ${ticket.description}',
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+            style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
+          ),
+          const SizedBox(height: 6),
+          Row(
+            children: [
+              Icon(Icons.location_on_outlined, size: 15, color: p.mutedFg),
+              const SizedBox(width: 4),
+              Expanded(
+                child: Text(
+                  ticket.locationAddress,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(fontSize: 12.5, color: p.mutedFg),
                 ),
-                const SizedBox(width: 10),
-                FilledButton.tonalIcon(
-                  onPressed: () => _pickImage(ImageSource.camera),
-                  icon: const Icon(Icons.photo_camera_outlined),
-                  label: const Text('Camera'),
-                ),
-                const Spacer(),
-                if (_mediaDataUrl != null && _mediaDataUrl!.isNotEmpty)
-                  IconButton(
-                    tooltip: 'Remove attachment',
-                    onPressed: () => setState(() => _mediaDataUrl = null),
-                    icon: Icon(Icons.close, color: scheme.error),
+              ),
+            ],
+          ),
+          if (scheduledDt != null) ...[
+            const SizedBox(height: 6),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
+              decoration: BoxDecoration(color: p.primarySoft, borderRadius: BorderRadius.circular(999)),
+              child: Text(
+                'Scheduled ${DateFormat('MMM d').format(scheduledDt)}${ticket.scheduledSlot != null ? ' · ${ticket.scheduledSlot}' : ''}',
+                style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700, color: p.primary),
+              ),
+            ),
+          ],
+          if (showOtp) ...[
+            const SizedBox(height: 10),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+              decoration: BoxDecoration(
+                color: p.heroStart,
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(color: p.brand),
+              ),
+              child: Row(
+                children: [
+                  Icon(Icons.key_rounded, size: 16, color: p.brandInk),
+                  const SizedBox(width: 6),
+                  Text('Completion OTP: ', style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: p.brandInk)),
+                  Text(ticket.completionCode!, style: AppTheme.monoStyle(context, size: 14, weight: FontWeight.w800, color: p.brandInk)),
+                ],
+              ),
+            ),
+          ],
+          if (onWorkerAccept != null ||
+              onWorkerStart != null ||
+              onWorkerComplete != null ||
+              onEdit != null ||
+              onAdminAssign != null) ...[
+            const SizedBox(height: 12),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                if (onWorkerAccept != null)
+                  FilledButton.icon(
+                    onPressed: onWorkerAccept,
+                    icon: const Icon(Icons.check_rounded, size: 17),
+                    label: const Text('Accept Job'),
+                  ),
+                if (onWorkerStart != null)
+                  FilledButton.icon(
+                    onPressed: onWorkerStart,
+                    icon: const Icon(Icons.play_arrow_rounded, size: 18),
+                    label: const Text('Start Collection'),
+                  ),
+                if (onWorkerComplete != null)
+                  FilledButton.icon(
+                    style: FilledButton.styleFrom(backgroundColor: p.success),
+                    onPressed: onWorkerComplete,
+                    icon: const Icon(Icons.verified_rounded, size: 17),
+                    label: const Text('OTP + Photo Handover'),
+                  ),
+                if (onWorkerCancel != null)
+                  OutlinedButton(
+                    onPressed: onWorkerCancel,
+                    child: Text('Query / Cancel', style: TextStyle(color: p.dangerInk)),
+                  ),
+                if (onEdit != null)
+                  OutlinedButton.icon(
+                    onPressed: onEdit,
+                    icon: const Icon(Icons.edit_outlined, size: 16),
+                    label: const Text('Edit'),
+                  ),
+                if (onCitizenCancel != null)
+                  OutlinedButton(
+                    onPressed: onCitizenCancel,
+                    child: Text('Cancel', style: TextStyle(color: p.dangerInk)),
+                  ),
+                if (onAdminAssign != null)
+                  FilledButton.tonalIcon(
+                    onPressed: onAdminAssign,
+                    icon: const Icon(Icons.engineering_outlined, size: 17),
+                    label: const Text('Assign Worker'),
                   ),
               ],
             ),
-            if (_mediaDataUrl != null && _mediaDataUrl!.isNotEmpty) ...[
-              const SizedBox(height: 8),
-              _MediaPreviewInline(dataUrl: _mediaDataUrl!),
-            ],
-            const SizedBox(height: 14),
-            FilledButton.icon(
-              onPressed: _submit,
-              icon: const Icon(Icons.save_outlined),
-              label: const Text('Save'),
-            ),
-            const SizedBox(height: 8),
           ],
-        ),
+        ],
       ),
-    );
-  }
-}
-
-class _MediaPreviewDialog extends StatelessWidget {
-  const _MediaPreviewDialog({required this.dataUrl});
-
-  final String dataUrl;
-
-  @override
-  Widget build(BuildContext context) {
-    return AlertDialog(
-      title: const Text('Attachment'),
-      content: SizedBox(
-        width: 360,
-        child: _MediaPreviewInline(dataUrl: dataUrl),
-      ),
-      actions: [
-        TextButton(onPressed: () => Navigator.pop(context), child: const Text('Close')),
-      ],
-    );
-  }
-}
-
-class _MediaPreviewInline extends StatelessWidget {
-  const _MediaPreviewInline({required this.dataUrl});
-
-  final String dataUrl;
-
-  Uint8List? _decode() {
-    final parts = dataUrl.split(',');
-    if (parts.length < 2) return null;
-    try {
-      return base64Decode(parts.last);
-    } catch (_) {
-      return null;
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final bytes = _decode();
-    if (bytes == null) {
-      return const Text('Unable to preview attachment.');
-    }
-
-    return ClipRRect(
-      borderRadius: BorderRadius.circular(16),
-      child: Image.memory(bytes, fit: BoxFit.cover),
     );
   }
 }

@@ -5,138 +5,112 @@ import '../core/widgets/app_shell.dart';
 import '../features/admin/admin_accounts_screen.dart';
 import '../features/admin/admin_activity_screen.dart';
 import '../features/admin/admin_broadcast_screen.dart';
-import '../features/admin/admin_create_account_screen.dart';
+import '../features/admin/admin_leaves_screen.dart';
+import '../features/admin/admin_live_map_screen.dart';
+import '../features/admin/admin_ops_more_screens.dart';
 import '../features/admin/admin_panel_screen.dart';
+import '../features/admin/admin_reports_screen.dart';
 import '../features/auth/auth_controller.dart';
 import '../features/auth/forgot_password_screen.dart';
 import '../features/auth/login_screen.dart';
 import '../features/auth/signup_screen.dart';
 import '../features/dashboard/dashboard_screen.dart';
+import '../features/help/help_terms_screen.dart';
 import '../features/hire/hire_requests_screen.dart';
 import '../features/notifications/notifications_screen.dart';
 import '../features/profile/profile_screen.dart';
 import '../features/settings/settings_screen.dart';
 import '../features/tickets/tickets_screen.dart';
+import '../features/worker/worker_leaves_screen.dart';
 
 class AppRouter {
-  AppRouter({required AuthController authController})
-    : router = GoRouter(
-        initialLocation: '/login',
-        refreshListenable: authController,
-        redirect: (context, state) {
-          final isAuthed = authController.isAuthenticated;
-          final location = state.matchedLocation;
-          final isAuthRoute = location == '/login' || location == '/signup' || location == '/forgot-password';
-          final user = authController.currentUser;
-          final profileIncomplete = authController.needsContactDetails(user);
-          final isProfileRoute = location == '/profile';
+  AppRouter({required AuthController authController}) : _auth = authController;
 
-          if (!isAuthed && !isAuthRoute) {
-            return '/login';
-          }
+  final AuthController _auth;
 
-          if (isAuthed && profileIncomplete && !isProfileRoute) {
-            return '/profile';
-          }
-
-          if (isAuthed && isAuthRoute) {
-            if (profileIncomplete) {
-              return '/profile';
-            }
-            return authController.currentUser?.role == 'admin' ? '/admin-panel' : '/dashboard';
-          }
-
-          final isAdminRoute = location.startsWith('/admin') || location.startsWith('/broadcast-desk');
-          if (isAdminRoute && authController.currentUser?.role != 'admin') {
-            return '/dashboard';
-          }
-
-          if (isAuthed && authController.currentUser?.role == 'admin' && location == '/dashboard') {
-            return '/admin-panel';
-          }
-
-          return null;
-        },
+  late final GoRouter router = GoRouter(
+    initialLocation: '/dashboard',
+    refreshListenable: _auth,
+    redirect: _redirect,
+    routes: [
+      GoRoute(path: '/login', builder: (context, state) => const LoginScreen()),
+      GoRoute(path: '/signup', builder: (context, state) => const SignupScreen()),
+      GoRoute(path: '/forgot-password', builder: (context, state) => const ForgotPasswordScreen()),
+      ShellRoute(
+        builder: (context, state, child) => AppShell(child: child),
         routes: [
+          GoRoute(path: '/dashboard', builder: (context, state) => const DashboardScreen()),
+          GoRoute(path: '/tickets', builder: (context, state) => const TicketsScreen()),
+          GoRoute(path: '/hire-worker', builder: (context, state) => const HireRequestsScreen()),
+          GoRoute(path: '/worker-leaves', builder: (context, state) => const WorkerLeavesScreen()),
+          GoRoute(path: '/notifications', builder: (context, state) => const NotificationsScreen()),
+          GoRoute(path: '/profile', builder: (context, state) => const ProfileScreen()),
+          GoRoute(path: '/settings', builder: (context, state) => const SettingsScreen()),
+          GoRoute(path: '/help', builder: (context, state) => const HelpTermsScreen()),
+          GoRoute(path: '/admin-panel', builder: (context, state) => const AdminPanelScreen()),
+          GoRoute(path: '/admin-live-map', builder: (context, state) => const AdminLiveMapScreen()),
+          GoRoute(path: '/admin-ops', builder: (context, state) => const AdminOpsScreen()),
+          GoRoute(path: '/admin-more', builder: (context, state) => const AdminMoreScreen()),
+          GoRoute(path: '/admin-leaves', builder: (context, state) => const AdminLeavesScreen()),
+          GoRoute(path: '/admin-reports', builder: (context, state) => const AdminReportsScreen()),
           GoRoute(
-            path: '/login',
-            builder: (context, state) => const LoginScreen(),
+            path: '/admin-panel/users',
+            builder: (context, state) => const AdminAccountsScreen(managedRole: 'user'),
           ),
           GoRoute(
-            path: '/signup',
-            builder: (context, state) => const SignupScreen(),
+            path: '/admin-panel/workers',
+            builder: (context, state) => const AdminAccountsScreen(managedRole: 'worker'),
           ),
-          GoRoute(
-            path: '/forgot-password',
-            builder: (context, state) => const ForgotPasswordScreen(),
-          ),
-          ShellRoute(
-            builder: (context, state, child) => AppShell(child: child),
-            routes: [
-              GoRoute(
-                path: '/dashboard',
-                builder: (context, state) => const DashboardScreen(),
-              ),
-              GoRoute(
-                path: '/tickets',
-                builder: (context, state) => const TicketsScreen(),
-              ),
-              GoRoute(
-                path: '/hire-worker',
-                builder: (context, state) => const HireRequestsScreen(),
-              ),
-              GoRoute(
-                path: '/notifications',
-                builder: (context, state) => const NotificationsScreen(),
-              ),
-              GoRoute(
-                path: '/profile',
-                builder: (context, state) => const ProfileScreen(),
-              ),
-              GoRoute(
-                path: '/settings',
-                builder: (context, state) => const SettingsScreen(),
-              ),
-              GoRoute(
-                path: '/admin-panel',
-                builder: (context, state) => const AdminPanelScreen(),
-              ),
-              GoRoute(
-                path: '/admin-panel/users',
-                builder: (context, state) => const AdminAccountsScreen(managedRole: 'user'),
-              ),
-              GoRoute(
-                path: '/admin-panel/users/new',
-                builder: (context, state) => const AdminCreateAccountScreen(managedRole: 'user'),
-              ),
-              GoRoute(
-                path: '/admin-panel/workers',
-                builder: (context, state) => const AdminAccountsScreen(managedRole: 'worker'),
-              ),
-              GoRoute(
-                path: '/admin-panel/workers/new',
-                builder: (context, state) => const AdminCreateAccountScreen(managedRole: 'worker'),
-              ),
-              GoRoute(
-                path: '/admin-activity',
-                builder: (context, state) => const AdminActivityScreen(),
-              ),
-              GoRoute(
-                path: '/broadcast-desk',
-                builder: (context, state) => const AdminBroadcastScreen(),
-              ),
-            ],
-          ),
+          GoRoute(path: '/admin-activity', builder: (context, state) => const AdminActivityScreen()),
+          GoRoute(path: '/broadcast-desk', builder: (context, state) => const AdminBroadcastScreen()),
         ],
-        errorBuilder: (context, state) => Scaffold(
-          body: Center(
-            child: Text(
-              state.error?.toString() ?? 'Unknown navigation error.',
-              textAlign: TextAlign.center,
-            ),
-          ),
-        ),
-      );
+      ),
+    ],
+  );
 
-  final GoRouter router;
+  String? _redirect(BuildContext context, GoRouterState state) {
+    final location = state.matchedLocation;
+    const publicRoutes = {'/login', '/signup', '/forgot-password'};
+    const adminRoutes = {
+      '/admin-panel',
+      '/admin-live-map',
+      '/admin-ops',
+      '/admin-more',
+      '/admin-leaves',
+      '/admin-reports',
+      '/admin-panel/users',
+      '/admin-panel/workers',
+      '/admin-activity',
+      '/broadcast-desk',
+    };
+
+    if (!_auth.isAuthenticated) {
+      return publicRoutes.contains(location) ? null : '/login';
+    }
+
+    final role = _auth.currentUser?.role;
+    final defaultHome = role == 'admin' ? '/admin-panel' : '/dashboard';
+
+    if (publicRoutes.contains(location)) {
+      return _auth.needsContactDetails() ? '/profile' : defaultHome;
+    }
+
+    if (_auth.needsContactDetails()) {
+      return location == '/profile' ? null : '/profile';
+    }
+
+    if (role == 'admin' && location == '/dashboard') {
+      return '/admin-panel';
+    }
+
+    if (role != 'admin' && adminRoutes.contains(location)) {
+      return '/dashboard';
+    }
+
+    if (role != 'worker' && location == '/worker-leaves') {
+      return defaultHome;
+    }
+
+    return null;
+  }
 }

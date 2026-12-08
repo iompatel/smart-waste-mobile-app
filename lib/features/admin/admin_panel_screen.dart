@@ -1,11 +1,19 @@
+import 'dart:math';
+
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
+import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
 
+import '../../app/app_theme.dart';
+import '../../core/widgets/civic_ui.dart';
+import '../../models/dashboard_summary.dart';
 import '../../models/hire_request.dart';
 import '../../models/ticket.dart';
+import '../../models/user.dart';
 import '../../services/portal_api.dart';
 
+/// Admin Command Center (`Screen 19`).
 class AdminPanelScreen extends StatefulWidget {
   const AdminPanelScreen({super.key});
 
@@ -14,8 +22,10 @@ class AdminPanelScreen extends StatefulWidget {
 }
 
 class _AdminPanelScreenState extends State<AdminPanelScreen> {
+  DashboardSummary? _summary;
   List<Ticket> _tickets = [];
-  List<HireRequest> _hireRequests = [];
+  List<HireRequest> _hires = [];
+  List<User> _workers = [];
   bool _loading = true;
   String _error = '';
 
@@ -34,34 +44,64 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
     try {
       final api = context.read<PortalApi>();
       final results = await Future.wait([
-        api.getTickets(),
+        api.getSummary(),
+        api.getTickets(includeMedia: false),
         api.getHireRequests(),
+        api.getUsers(role: 'worker'),
       ]);
       if (!mounted) return;
       setState(() {
-        _tickets = results[0] as List<Ticket>;
-        _hireRequests = results[1] as List<HireRequest>;
+        _summary = results[0] as DashboardSummary;
+        _tickets = results[1] as List<Ticket>;
+        _hires = results[2] as List<HireRequest>;
+        _workers = results[3] as List<User>;
       });
     } catch (e) {
       if (!mounted) return;
-      setState(() {
-        _error = e.toString();
-      });
+      setState(() => _error = e.toString().replaceFirst('Exception: ', ''));
     } finally {
+      if (mounted) setState(() => _loading = false);
+    }
+  }
+
+  Future<void> _assignTicket(Ticket ticket) async {
+    if (_workers.isEmpty) return;
+    final workerId = await showModalBottomSheet<int>(
+      context: context,
+      showDragHandle: true,
+      builder: (context) => ListView(
+        shrinkWrap: true,
+        padding: const EdgeInsets.fromLTRB(16, 4, 16, 24),
+        children: [
+          Text('Assign ${ticket.ticketCode}', style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800)),
+          const SizedBox(height: 10),
+          ..._workers.map((w) => ListTile(
+                leading: CircleAvatar(child: Text(w.initials)),
+                title: Text(w.fullName),
+                subtitle: Text('ID #${w.id} · ${w.workerSkills.join(', ')}'),
+                trailing: StatusBadge(status: w.isWorkerOnlineRecent ? 'online' : 'offline'),
+                onTap: () => Navigator.pop(context, w.id),
+              )),
+        ],
+      ),
+    );
+    if (workerId == null || !mounted) return;
+    try {
+      await context.read<PortalApi>().assignTicket(ticketId: ticket.id, workerId: workerId);
+      if (mounted) await _load();
+    } catch (e) {
       if (mounted) {
-        setState(() {
-          _loading = false;
-        });
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(e.toString().replaceFirst('Exception: ', ''))),
+        );
       }
     }
   }
 
   @override
   Widget build(BuildContext context) {
-    if (_loading) {
-      return const Center(child: CircularProgressIndicator());
-    }
-
+    final p = AppTheme.paletteOf(context);
+    if (_loading) return const Center(child: CircularProgressIndicator());
     if (_error.isNotEmpty) {
       return Center(
         child: Padding(
@@ -71,184 +111,237 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
             children: [
               Text(_error, textAlign: TextAlign.center),
               const SizedBox(height: 12),
-              FilledButton.icon(
-                onPressed: _load,
-                icon: const Icon(Icons.refresh),
-                label: const Text('Retry'),
-              ),
+              FilledButton.icon(onPressed: _load, icon: const Icon(Icons.refresh), label: const Text('Retry')),
             ],
           ),
         ),
       );
     }
 
+    final summary = _summary ??
+        DashboardSummary(
+          totalUsers: 0,
+          totalWorkers: _workers.length,
+          totalTickets: _tickets.length,
+          pendingTickets: _tickets.where((t) => t.status == 'pending').length,
+        );
+    final openUrgent = _tickets.where((t) => !t.isClosed).toList();
+    final completedCount = _tickets.where((t) => t.status == 'completed').length;
+    final completionRate = _tickets.isEmpty ? 1.0 : completedCount / _tickets.length;
+
     return RefreshIndicator(
       onRefresh: _load,
       child: ListView(
-        padding: const EdgeInsets.all(16),
+        padding: const EdgeInsets.fromLTRB(16, 16, 16, 28),
         children: [
-          Text(
-            'Admin Panel',
-            style: Theme.of(context).textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.w700),
-          ),
-          const SizedBox(height: 16),
-          Card(
-            child: Column(
+          Container(
+            padding: const EdgeInsets.all(18),
+            decoration: BoxDecoration(
+              gradient: LinearGradient(
+                colors: [p.adminHeroStart, p.card],
+                begin: Alignment.topLeft,
+                end: Alignment.bottomRight,
+              ),
+              borderRadius: BorderRadius.circular(AppTheme.cardRadius),
+              border: Border.all(color: p.border),
+            ),
+            child: Row(
               children: [
-                ListTile(
-                  leading: const Icon(Icons.people_outline),
-                  title: const Text('Manage Users'),
-                  subtitle: const Text('Create, update, delete user accounts'),
-                  onTap: () => context.go('/admin-panel/users'),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text('Command Center', style: Theme.of(context).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w800)),
+                      const SizedBox(height: 4),
+                      Text(
+                        '${summary.onlineWorkers}/${summary.totalWorkers} operatives online · ${summary.pendingTickets} waiting',
+                        style: TextStyle(fontSize: 13, color: p.mutedFg),
+                      ),
+                      const SizedBox(height: 12),
+                      Wrap(
+                        spacing: 8,
+                        children: [
+                          FilledButton.icon(
+                            onPressed: () => context.go('/admin-live-map'),
+                            icon: const Icon(Icons.map_rounded, size: 17),
+                            label: const Text('Live GPS Map'),
+                          ),
+                          OutlinedButton.icon(
+                            onPressed: () => context.go('/admin-leaves'),
+                            icon: const Icon(Icons.event_note_outlined, size: 17),
+                            label: const Text('Leaves'),
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
                 ),
-                const Divider(height: 1),
-                ListTile(
-                  leading: const Icon(Icons.badge_outlined),
-                  title: const Text('Manage Workers'),
-                  subtitle: const Text('Create and manage worker accounts'),
-                  onTap: () => context.go('/admin-panel/workers'),
-                ),
-                const Divider(height: 1),
-                ListTile(
-                  leading: const Icon(Icons.history),
-                  title: const Text('Admin Activity'),
-                  subtitle: const Text('Review audit trail'),
-                  onTap: () => context.go('/admin-activity'),
-                ),
-                const Divider(height: 1),
-                ListTile(
-                  leading: const Icon(Icons.campaign_outlined),
-                  title: const Text('Broadcast Desk'),
-                  subtitle: const Text('Send notifications to users'),
-                  onTap: () => context.go('/broadcast-desk'),
+                const SizedBox(width: 10),
+                ScoreRing(
+                  percent: completionRate,
+                  centerLabel: '${(completionRate * 100).round()}%',
+                  color: p.primary,
+                  size: 74,
                 ),
               ],
             ),
           ),
-          const SizedBox(height: 20),
-          Text(
-            'Tickets',
-            style: Theme.of(context).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w700),
+          const SizedBox(height: 14),
+          Row(
+            children: [
+              Expanded(
+                child: MetricCard(
+                  label: 'Total Accounts',
+                  value: '${summary.totalUsers}',
+                  icon: Icons.people_outline_rounded,
+                  accentColor: p.primary,
+                  onTap: () => context.go('/admin-panel/users'),
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: MetricCard(
+                  label: 'Online Crew',
+                  value: '${summary.onlineWorkers}/${summary.totalWorkers}',
+                  icon: Icons.engineering_outlined,
+                  accentColor: p.brand,
+                  onTap: () => context.go('/admin-panel/workers'),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          Row(
+            children: [
+              Expanded(
+                child: MetricCard(
+                  label: 'Total Tickets',
+                  value: '${summary.totalTickets}',
+                  icon: Icons.confirmation_number_outlined,
+                  accentColor: p.primary,
+                  onTap: () => context.go('/tickets'),
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: MetricCard(
+                  label: 'Pending / Hires',
+                  value: '${summary.pendingTickets} / ${_hires.where((h) => h.status == 'pending').length}',
+                  icon: Icons.pending_actions_rounded,
+                  accentColor: p.warning,
+                  onTap: () => context.go('/hire-worker'),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 18),
+          const SectionHeader(title: '7-Day Ticket Volume'),
+          const SizedBox(height: 8),
+          _WeeklyBarChart(tickets: _tickets),
+          const SizedBox(height: 18),
+          SectionHeader(
+            title: 'Active Dispatch (${openUrgent.length})',
+            trailing: TextButton(onPressed: () => context.go('/tickets'), child: const Text('View All')),
           ),
           const SizedBox(height: 8),
-          if (_tickets.isEmpty)
-            const Card(
-              child: Padding(
-                padding: EdgeInsets.all(16),
-                child: Text('No tickets found.'),
-              ),
+          if (openUrgent.isEmpty)
+            SurfaceCard(
+              child: Text('Zero pending backlog — all reports closed.', style: TextStyle(color: p.mutedFg)),
             )
           else
-            ..._tickets.map((ticket) => _TicketDetailsCard(ticket: ticket)),
-          const SizedBox(height: 20),
-          Text(
-            'Hire Requests',
-            style: Theme.of(context).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w700),
-          ),
-          const SizedBox(height: 8),
-          if (_hireRequests.isEmpty)
-            const Card(
-              child: Padding(
-                padding: EdgeInsets.all(16),
-                child: Text('No hire requests found.'),
-              ),
-            )
-          else
-            ..._hireRequests.map((request) => _HireRequestDetailsCard(request: request)),
+            ...openUrgent.take(4).map((t) => Padding(
+                  padding: const EdgeInsets.only(bottom: 10),
+                  child: SurfaceCard(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          children: [
+                            Text(t.ticketCode, style: AppTheme.monoStyle(context, size: 12.5)),
+                            const Spacer(),
+                            PriorityBadge(priority: t.priority),
+                            const SizedBox(width: 6),
+                            StatusBadge(status: t.status),
+                          ],
+                        ),
+                        const SizedBox(height: 6),
+                        Text('${t.wasteType} · ${t.locationAddress}', style: const TextStyle(fontWeight: FontWeight.w700)),
+                        if (t.status == 'pending' || t.status == 'assigned') ...[
+                          const SizedBox(height: 8),
+                          FilledButton.tonalIcon(
+                            onPressed: () => _assignTicket(t),
+                            icon: const Icon(Icons.assignment_ind_outlined, size: 17),
+                            label: Text(t.workerId == null ? 'Assign Worker' : 'Reassign (#${t.workerId})'),
+                          ),
+                        ],
+                      ],
+                    ),
+                  ),
+                )),
         ],
       ),
     );
   }
 }
 
-class _TicketDetailsCard extends StatelessWidget {
-  const _TicketDetailsCard({required this.ticket});
+class _WeeklyBarChart extends StatelessWidget {
+  const _WeeklyBarChart({required this.tickets});
 
-  final Ticket ticket;
-
-  @override
-  Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
-    return Card(
-      child: Padding(
-        padding: const EdgeInsets.all(14),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              children: [
-                Expanded(
-                  child: Text(
-                    ticket.ticketCode,
-                    style: Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700),
-                  ),
-                ),
-                Chip(
-                  label: Text(ticket.status.replaceAll('_', ' ')),
-                  labelStyle: TextStyle(color: scheme.primary),
-                  side: BorderSide(color: scheme.primary.withValues(alpha: 0.4)),
-                ),
-              ],
-            ),
-            const SizedBox(height: 6),
-            Text('Waste type: ${ticket.wasteType}'),
-            Text('Description: ${ticket.description}'),
-            Text('Location: ${ticket.locationAddress}'),
-            Text('Priority: ${ticket.priority}'),
-            Text('User ID: ${ticket.userId}'),
-            Text('Worker ID: ${ticket.workerId ?? '-'}'),
-            Text('Created: ${ticket.createdAt}'),
-            Text('Updated: ${ticket.updatedAt}'),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-class _HireRequestDetailsCard extends StatelessWidget {
-  const _HireRequestDetailsCard({required this.request});
-
-  final HireRequest request;
+  final List<Ticket> tickets;
 
   @override
   Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
-    final worker = request.assignedWorker;
-    return Card(
-      child: Padding(
-        padding: const EdgeInsets.all(14),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              children: [
-                Expanded(
-                  child: Text(
-                    request.requestCode,
-                    style: Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700),
+    final p = AppTheme.paletteOf(context);
+    final now = DateTime.now();
+    final counts = List<int>.filled(7, 0);
+    final labels = List<String>.generate(7, (i) {
+      final day = now.subtract(Duration(days: 6 - i));
+      return DateFormat('E').format(day).substring(0, 2);
+    });
+
+    for (final t in tickets) {
+      final dt = DateTime.tryParse(t.createdAt)?.toLocal();
+      if (dt == null) continue;
+      final diff = DateTime(now.year, now.month, now.day)
+          .difference(DateTime(dt.year, dt.month, dt.day))
+          .inDays;
+      if (diff >= 0 && diff < 7) {
+        counts[6 - diff] += 1;
+      }
+    }
+
+    final maxVal = max(1, counts.reduce(max));
+    return SurfaceCard(
+      child: SizedBox(
+        height: 112,
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.end,
+          children: List.generate(7, (i) {
+            final ratio = counts[i] / maxVal;
+            return Expanded(
+              child: Column(
+                mainAxisAlignment: MainAxisAlignment.end,
+                children: [
+                  Text('${counts[i]}', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: p.mutedFg)),
+                  const SizedBox(height: 4),
+                  Flexible(
+                    child: FractionallySizedBox(
+                      heightFactor: max(0.14, ratio),
+                      child: Container(
+                        width: 18,
+                        decoration: BoxDecoration(
+                          color: i == 6 ? p.brand : p.primary,
+                          borderRadius: BorderRadius.circular(8),
+                        ),
+                      ),
+                    ),
                   ),
-                ),
-                Chip(
-                  label: Text(request.status.replaceAll('_', ' ')),
-                  labelStyle: TextStyle(color: scheme.primary),
-                  side: BorderSide(color: scheme.primary.withValues(alpha: 0.4)),
-                ),
-              ],
-            ),
-            const SizedBox(height: 6),
-            Text('Title: ${request.title ?? 'Personal Work'}'),
-            Text('Purpose: ${request.purpose}'),
-            Text('Work address: ${request.workAddress}'),
-            Text('Requester: ${request.requesterName} (${request.requesterMobile})'),
-            Text('Requester email: ${request.requesterEmail}'),
-            Text('Requester address: ${request.requesterAddress}'),
-            Text('Assigned worker: ${worker == null ? '-' : '${worker.firstName} ${worker.lastName} (${worker.mobile})'}'),
-            Text('Assigned at: ${request.assignedAt ?? '-'}'),
-            Text('Completed at: ${request.completedAt ?? '-'}'),
-            Text('Created: ${request.createdAt}'),
-            Text('Updated: ${request.updatedAt}'),
-          ],
+                  const SizedBox(height: 6),
+                  Text(labels[i], style: TextStyle(fontSize: 11.5, color: p.mutedFg, fontWeight: FontWeight.w600)),
+                ],
+              ),
+            );
+          }),
         ),
       ),
     );
