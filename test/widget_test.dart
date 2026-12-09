@@ -144,6 +144,7 @@ void main() {
     );
 
     Widget buildHost() => MultiProvider(
+          key: ValueKey('host-${AppFlavorConfig.current.name}'),
           providers: [
             Provider.value(value: storage),
             Provider.value(value: portalApi),
@@ -151,6 +152,7 @@ void main() {
             ChangeNotifierProvider.value(value: duty),
           ],
           child: MaterialApp(
+            key: ValueKey('app-${AppFlavorConfig.current.name}'),
             theme: AppTheme.light,
             home: const LoginScreen(),
           ),
@@ -161,6 +163,7 @@ void main() {
     expect(AppFlavorConfig.packageId, 'com.example.smart_waste_mobile');
     expect(AppFlavorConfig.expectedRole, 'user');
     await tester.pumpWidget(buildHost());
+    await tester.pumpAndSettle();
     expect(find.text('SmartWaste Citizen'), findsOneWidget);
     expect(find.text('Citizen Sign In'), findsOneWidget);
     expect(find.text('Continue with Google'), findsOneWidget);
@@ -172,6 +175,7 @@ void main() {
     expect(AppFlavorConfig.packageId, 'com.example.smart_waste_worker');
     expect(AppFlavorConfig.expectedRole, 'worker');
     await tester.pumpWidget(buildHost());
+    await tester.pumpAndSettle();
     expect(find.text('SmartWaste Worker'), findsOneWidget);
     expect(find.text('Worker Field Login'), findsOneWidget);
     expect(find.text('Sign In to Field Cockpit'), findsOneWidget);
@@ -182,6 +186,7 @@ void main() {
     expect(AppFlavorConfig.packageId, 'com.example.smart_waste_admin');
     expect(AppFlavorConfig.expectedRole, 'admin');
     await tester.pumpWidget(buildHost());
+    await tester.pumpAndSettle();
     expect(find.text('SmartWaste Admin'), findsOneWidget);
     expect(find.text('Admin Command Sign In'), findsOneWidget);
     expect(find.text('Open City Command'), findsOneWidget);

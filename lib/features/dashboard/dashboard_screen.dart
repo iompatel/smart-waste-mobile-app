@@ -398,9 +398,12 @@ class _CitizenOverviewBody extends StatelessWidget {
                           children: [
                             Icon(Icons.key_rounded, size: 17, color: p.brandInk),
                             const SizedBox(width: 8),
-                            Text(
-                              'Share OTP after pickup: ',
-                              style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: p.brandInk),
+                            Flexible(
+                              child: Text(
+                                'Share OTP after pickup: ',
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: p.brandInk),
+                              ),
                             ),
                             Text(
                               featured.completionCode!,

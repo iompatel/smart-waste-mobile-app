@@ -541,13 +541,16 @@ class _LoginScreenState extends State<LoginScreen> {
                         ),
                       ),
                       const SizedBox(height: 16),
-                      Row(
-                        mainAxisAlignment: MainAxisAlignment.center,
+                      Wrap(
+                        alignment: WrapAlignment.center,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        spacing: 6,
+                        runSpacing: 4,
                         children: [
                           Icon(Icons.cloud_done_outlined, size: 15, color: p.mutedFg),
-                          const SizedBox(width: 6),
                           Text(
                             'Connected · SmartWasteWebPortal · MongoDB · Firebase',
+                            textAlign: TextAlign.center,
                             style: TextStyle(fontSize: 11.5, color: p.mutedFg, fontWeight: FontWeight.w600),
                           ),
                         ],
