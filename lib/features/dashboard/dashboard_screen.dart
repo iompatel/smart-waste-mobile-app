@@ -1,8 +1,10 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import '../../app/app_flavor.dart';
 import '../../app/app_theme.dart';
 import '../../core/widgets/civic_ui.dart';
 import '../../models/hire_request.dart';
@@ -15,7 +17,8 @@ import '../tickets/ticket_detail_sheet.dart';
 import '../tickets/worker_handover_sheet.dart';
 import '../worker/worker_duty_controller.dart';
 
-/// Role-aware Home screen: Citizen Overview (`07`) or Worker Field Cockpit (`14`).
+/// Role-tailored Home screen: Redesigned Citizen Studio (`SmartWaste Citizen`)
+/// or Tactical Worker Cockpit (`SmartWaste Worker`).
 class DashboardScreen extends StatefulWidget {
   const DashboardScreen({super.key});
 
@@ -80,21 +83,32 @@ class _DashboardScreenState extends State<DashboardScreen> {
       return Center(
         child: Padding(
           padding: const EdgeInsets.all(24),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Text(_error, textAlign: TextAlign.center),
-              const SizedBox(height: 12),
-              FilledButton.icon(onPressed: _load, icon: const Icon(Icons.refresh), label: const Text('Retry')),
-            ],
+          child: SurfaceCard(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(Icons.cloud_off_rounded, size: 36, color: p.danger),
+                const SizedBox(height: 10),
+                Text(_error, textAlign: TextAlign.center),
+                const SizedBox(height: 14),
+                FilledButton.icon(
+                  onPressed: _load,
+                  icon: const Icon(Icons.refresh),
+                  label: const Text('Retry'),
+                ),
+              ],
+            ),
           ),
         ),
       );
     }
 
-    if (user?.role == 'worker') {
+    if (AppFlavorConfig.isWorker || user?.role == 'worker') {
+      if (user == null) {
+        return const Center(child: Text('Sign in to open Field Cockpit.'));
+      }
       return _WorkerCockpitBody(
-        user: user!,
+        user: user,
         tickets: _tickets,
         hires: _hires,
         onRefresh: _load,
@@ -141,59 +155,126 @@ class _CitizenOverviewBody extends StatelessWidget {
     return RefreshIndicator(
       onRefresh: onRefresh,
       child: ListView(
-        padding: const EdgeInsets.fromLTRB(16, 16, 16, 24),
+        padding: const EdgeInsets.fromLTRB(16, 14, 16, 28),
         children: [
-          // Calm Civic Hero Card (`07`)
+          // Redesigned Emerald Studio Hero Banner
           Container(
-            padding: const EdgeInsets.all(18),
+            padding: const EdgeInsets.all(20),
             decoration: BoxDecoration(
-              gradient: LinearGradient(
-                colors: [p.heroStart, p.card],
-                begin: Alignment.topLeft,
-                end: Alignment.bottomRight,
-              ),
-              borderRadius: BorderRadius.circular(AppTheme.cardRadius),
-              border: Border.all(color: p.border),
+              gradient: AppTheme.brandHeroGradient(AppFlavor.citizen),
+              borderRadius: BorderRadius.circular(26),
+              boxShadow: [
+                BoxShadow(
+                  color: const Color(0xFF065F46).withValues(alpha: 0.24),
+                  blurRadius: 22,
+                  offset: const Offset(0, 10),
+                ),
+              ],
             ),
-            child: Row(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        'Hello, ${user?.firstName.isNotEmpty == true ? user!.firstName : 'Resident'}',
-                        style: Theme.of(context).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w800),
+                Row(
+                  children: [
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                            decoration: BoxDecoration(
+                              color: Colors.white.withValues(alpha: 0.18),
+                              borderRadius: BorderRadius.circular(999),
+                            ),
+                            child: Text(
+                              active.isEmpty
+                                  ? 'All pickups clear'
+                                  : '${active.length} active request${active.length == 1 ? '' : 's'}',
+                              style: const TextStyle(
+                                color: Colors.white,
+                                fontSize: 11,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                          ),
+                          const SizedBox(height: 10),
+                          Text(
+                            'Hello, ${user?.firstName.isNotEmpty == true ? user!.firstName : 'Resident'}',
+                            style: const TextStyle(
+                              color: Colors.white,
+                              fontSize: 23,
+                              fontWeight: FontWeight.w800,
+                              letterSpacing: -0.4,
+                            ),
+                          ),
+                          const SizedBox(height: 4),
+                          Text(
+                            'Report waste in seconds and verify handover via 6-digit OTP.',
+                            style: TextStyle(
+                              fontSize: 13,
+                              color: Colors.white.withValues(alpha: 0.88),
+                              height: 1.35,
+                            ),
+                          ),
+                        ],
                       ),
-                      const SizedBox(height: 4),
-                      Text(
-                        active.isEmpty
-                            ? 'All neighborhood pickups resolved.'
-                            : '${active.length} active pickup${active.length == 1 ? '' : 's'} underway.',
-                        style: TextStyle(fontSize: 13.5, color: p.mutedFg),
-                      ),
-                      const SizedBox(height: 14),
-                      FilledButton.icon(
-                        style: FilledButton.styleFrom(backgroundColor: p.brand),
+                    ),
+                    const SizedBox(width: 12),
+                    Column(
+                      children: [
+                        ScoreRing(
+                          percent: ratio,
+                          centerLabel: pctLabel,
+                          size: 80,
+                          color: Colors.white,
+                          trackColor: Colors.white.withValues(alpha: 0.22),
+                          textColor: Colors.white,
+                        ),
+                        const SizedBox(height: 5),
+                        Text(
+                          'Resolved',
+                          style: TextStyle(
+                            fontSize: 11.5,
+                            fontWeight: FontWeight.w700,
+                            color: Colors.white.withValues(alpha: 0.9),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 16),
+                Row(
+                  children: [
+                    Expanded(
+                      child: FilledButton.icon(
+                        style: FilledButton.styleFrom(
+                          backgroundColor: Colors.white,
+                          foregroundColor: const Color(0xFF065F46),
+                        ),
                         onPressed: onReportTap,
                         icon: const Icon(Icons.add_a_photo_outlined, size: 18),
                         label: const Text('Report Waste'),
                       ),
-                    ],
-                  ),
-                ),
-                const SizedBox(width: 12),
-                Column(
-                  children: [
-                    ScoreRing(percent: ratio, centerLabel: pctLabel, size: 78),
-                    const SizedBox(height: 4),
-                    Text('Resolved', style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700, color: p.mutedFg)),
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: OutlinedButton.icon(
+                        style: OutlinedButton.styleFrom(
+                          foregroundColor: Colors.white,
+                          side: BorderSide(color: Colors.white.withValues(alpha: 0.45)),
+                        ),
+                        onPressed: () => context.go('/hire-worker'),
+                        icon: const Icon(Icons.handyman_outlined, size: 18),
+                        label: const Text('Hire Crew'),
+                      ),
+                    ),
                   ],
                 ),
               ],
             ),
           ),
-          const SizedBox(height: 14),
+          const SizedBox(height: 16),
           Row(
             children: [
               Expanded(
@@ -228,9 +309,10 @@ class _CitizenOverviewBody extends StatelessWidget {
             ],
           ),
           if (featured != null) ...[
-            const SizedBox(height: 18),
+            const SizedBox(height: 20),
             SectionHeader(
               title: 'Live Pickup Spotlight',
+              subtitle: 'Real-time operative dispatch & verification code',
               trailing: TextButton(
                 onPressed: () => TicketDetailSheet.show(context, featured).then((_) => onRefresh()),
                 child: const Text('Track Live'),
@@ -238,64 +320,101 @@ class _CitizenOverviewBody extends StatelessWidget {
             ),
             const SizedBox(height: 8),
             SurfaceCard(
+              borderColor: p.brand.withValues(alpha: 0.5),
               onTap: () => TicketDetailSheet.show(context, featured).then((_) => onRefresh()),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Row(
                     children: [
-                      Text(featured.ticketCode, style: AppTheme.monoStyle(context, size: 13)),
+                      Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
+                        decoration: BoxDecoration(
+                          color: p.subtleCard,
+                          borderRadius: BorderRadius.circular(8),
+                        ),
+                        child: Text(featured.ticketCode, style: AppTheme.monoStyle(context, size: 12.5)),
+                      ),
                       const Spacer(),
                       StatusBadge(status: featured.status),
                     ],
                   ),
-                  const SizedBox(height: 8),
+                  const SizedBox(height: 10),
                   Text(
                     '${featured.wasteType} · ${featured.locationAddress}',
                     maxLines: 2,
                     overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 14.5),
+                    style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 15),
                   ),
                   if (featured.assignedWorker != null) ...[
-                    const SizedBox(height: 8),
-                    Row(
-                      children: [
-                        Icon(Icons.engineering_outlined, size: 15, color: p.primary),
-                        const SizedBox(width: 6),
-                        Expanded(
-                          child: Text(
-                            'Assigned: ${featured.assignedWorker!.fullName}',
-                            style: TextStyle(fontSize: 12.5, color: p.mutedFg),
-                          ),
-                        ),
-                        if (featured.assignedWorker!.mobile.isNotEmpty)
-                          IconButton(
-                            tooltip: 'Call Worker',
-                            onPressed: () => launchUrl(Uri(scheme: 'tel', path: featured.assignedWorker!.mobile)),
-                            icon: Icon(Icons.call_rounded, size: 18, color: p.brandInk),
-                          ),
-                      ],
-                    ),
-                  ],
-                  if (featured.status == 'in_progress' && (featured.completionCode?.isNotEmpty ?? false)) ...[
-                    const SizedBox(height: 6),
+                    const SizedBox(height: 10),
                     Container(
                       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
                       decoration: BoxDecoration(
-                        color: p.heroStart,
+                        color: p.subtleCard,
                         borderRadius: BorderRadius.circular(12),
-                        border: Border.all(color: p.brand),
                       ),
                       child: Row(
                         children: [
-                          Icon(Icons.key_rounded, size: 16, color: p.brandInk),
+                          Icon(Icons.engineering_outlined, size: 16, color: p.primary),
                           const SizedBox(width: 8),
-                          Text('Handover OTP: ', style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: p.brandInk)),
-                          Text(
-                            featured.completionCode!,
-                            style: AppTheme.monoStyle(context, size: 15, weight: FontWeight.w800, color: p.brandInk),
+                          Expanded(
+                            child: Text(
+                              'Operative: ${featured.assignedWorker!.fullName}',
+                              style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
+                            ),
                           ),
+                          if (featured.assignedWorker!.mobile.isNotEmpty)
+                            IconButton(
+                              visualDensity: VisualDensity.compact,
+                              tooltip: 'Call Worker',
+                              onPressed: () =>
+                                  launchUrl(Uri(scheme: 'tel', path: featured.assignedWorker!.mobile)),
+                              icon: Icon(Icons.call_rounded, size: 18, color: p.brandInk),
+                            ),
                         ],
+                      ),
+                    ),
+                  ],
+                  if (featured.status == 'in_progress' &&
+                      (featured.completionCode?.isNotEmpty ?? false)) ...[
+                    const SizedBox(height: 10),
+                    InkWell(
+                      borderRadius: BorderRadius.circular(12),
+                      onTap: () {
+                        Clipboard.setData(ClipboardData(text: featured.completionCode!));
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          const SnackBar(content: Text('Handover OTP copied')),
+                        );
+                      },
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                        decoration: BoxDecoration(
+                          color: p.heroStart,
+                          borderRadius: BorderRadius.circular(12),
+                          border: Border.all(color: p.brand),
+                        ),
+                        child: Row(
+                          children: [
+                            Icon(Icons.key_rounded, size: 17, color: p.brandInk),
+                            const SizedBox(width: 8),
+                            Text(
+                              'Share OTP after pickup: ',
+                              style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: p.brandInk),
+                            ),
+                            Text(
+                              featured.completionCode!,
+                              style: AppTheme.monoStyle(
+                                context,
+                                size: 16,
+                                weight: FontWeight.w800,
+                                color: p.brandInk,
+                              ),
+                            ),
+                            const Spacer(),
+                            Icon(Icons.copy_rounded, size: 16, color: p.brandInk),
+                          ],
+                        ),
                       ),
                     ),
                   ],
@@ -303,7 +422,7 @@ class _CitizenOverviewBody extends StatelessWidget {
               ),
             ),
           ],
-          const SizedBox(height: 18),
+          const SizedBox(height: 20),
           const SectionHeader(title: 'Quick Actions'),
           const SizedBox(height: 10),
           Row(
@@ -319,10 +438,10 @@ class _CitizenOverviewBody extends StatelessWidget {
               const SizedBox(width: 10),
               Expanded(
                 child: _QuickActionTile(
-                  icon: Icons.handyman_outlined,
-                  label: 'Hire Crew',
+                  icon: Icons.receipt_long_outlined,
+                  label: 'My Reports',
                   color: p.primary,
-                  onTap: () => context.go('/hire-worker'),
+                  onTap: () => context.go('/tickets'),
                 ),
               ),
               const SizedBox(width: 10),
@@ -337,25 +456,41 @@ class _CitizenOverviewBody extends StatelessWidget {
             ],
           ),
           if (tickets.isNotEmpty) ...[
-            const SizedBox(height: 18),
+            const SizedBox(height: 20),
             SectionHeader(
               title: 'Recent Activity',
               trailing: TextButton(onPressed: () => context.go('/tickets'), child: const Text('See All')),
             ),
             const SizedBox(height: 8),
-            ...tickets.take(3).map((t) => Padding(
+            ...tickets.take(4).map((t) => Padding(
                   padding: const EdgeInsets.only(bottom: 10),
                   child: SurfaceCard(
                     onTap: () => TicketDetailSheet.show(context, t).then((_) => onRefresh()),
                     child: Row(
                       children: [
+                        Container(
+                          width: 40,
+                          height: 40,
+                          decoration: BoxDecoration(
+                            color: p.brandSoft,
+                            borderRadius: BorderRadius.circular(12),
+                          ),
+                          child: Icon(Icons.delete_outline_rounded, color: p.brandInk, size: 20),
+                        ),
+                        const SizedBox(width: 12),
                         Expanded(
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              Text('${t.ticketCode} · ${t.wasteType}', style: const TextStyle(fontWeight: FontWeight.w700)),
+                              Text('${t.ticketCode} · ${t.wasteType}',
+                                  style: const TextStyle(fontWeight: FontWeight.w700)),
                               const SizedBox(height: 2),
-                              Text(t.locationAddress, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 12.5, color: p.mutedFg)),
+                              Text(
+                                t.locationAddress,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(fontSize: 12.5, color: p.mutedFg),
+                              ),
                             ],
                           ),
                         ),
@@ -431,69 +566,111 @@ class _WorkerCockpitBody extends StatelessWidget {
     return RefreshIndicator(
       onRefresh: onRefresh,
       child: ListView(
-        padding: const EdgeInsets.fromLTRB(16, 16, 16, 24),
+        padding: const EdgeInsets.fromLTRB(16, 14, 16, 28),
         children: [
-          // Duty Status Card (`14`)
+          // Tactical Worker Duty Banner
           Container(
-            padding: const EdgeInsets.all(18),
+            padding: const EdgeInsets.all(20),
             decoration: BoxDecoration(
-              gradient: LinearGradient(
-                colors: [duty.online ? p.heroStart : p.subtleCard, p.card],
-                begin: Alignment.topLeft,
-                end: Alignment.bottomRight,
+              gradient: duty.online ? AppTheme.brandHeroGradient(AppFlavor.worker) : null,
+              color: duty.online ? null : p.card,
+              borderRadius: BorderRadius.circular(26),
+              border: Border.all(
+                color: duty.online ? Colors.white.withValues(alpha: 0.16) : p.border,
               ),
-              borderRadius: BorderRadius.circular(AppTheme.cardRadius),
-              border: Border.all(color: duty.online ? p.brand : p.border),
+              boxShadow: duty.online
+                  ? [
+                      BoxShadow(
+                        color: const Color(0xFF0F172A).withValues(alpha: 0.24),
+                        blurRadius: 20,
+                        offset: const Offset(0, 8),
+                      ),
+                    ]
+                  : null,
             ),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Row(
                   children: [
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
+                    Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                      decoration: BoxDecoration(
+                        color: duty.online
+                            ? Colors.white.withValues(alpha: 0.16)
+                            : p.subtleCard,
+                        borderRadius: BorderRadius.circular(999),
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
                         children: [
-                          Text(
-                            duty.online ? 'On Duty · Dispatch Ready' : 'Off Duty',
-                            style: Theme.of(context).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w800),
+                          Container(
+                            width: 8,
+                            height: 8,
+                            decoration: BoxDecoration(
+                              color: duty.online ? const Color(0xFF34D399) : p.mutedFg,
+                              shape: BoxShape.circle,
+                            ),
                           ),
-                          const SizedBox(height: 4),
+                          const SizedBox(width: 6),
                           Text(
-                            'Operative #${user.id} · ${user.fullName}',
-                            style: TextStyle(fontSize: 13, color: p.mutedFg),
+                            duty.online ? 'ON DUTY · GPS LIVE' : 'OFF DUTY',
+                            style: TextStyle(
+                              fontSize: 10.5,
+                              fontWeight: FontWeight.w800,
+                              letterSpacing: 0.7,
+                              color: duty.online ? Colors.white : p.mutedFg,
+                            ),
                           ),
                         ],
                       ),
                     ),
+                    const Spacer(),
                     Switch(
                       value: duty.online,
+                      activeThumbColor: Colors.white,
+                      activeTrackColor: p.brand,
                       onChanged: duty.toggling ? null : toggleDuty,
                     ),
                   ],
                 ),
                 const SizedBox(height: 10),
+                Text(
+                  'Operative #${user.id} · ${user.fullName}',
+                  style: TextStyle(
+                    fontSize: 21,
+                    fontWeight: FontWeight.w800,
+                    letterSpacing: -0.3,
+                    color: duty.online ? Colors.white : p.fg,
+                  ),
+                ),
+                const SizedBox(height: 6),
                 Row(
                   children: [
                     Icon(
                       duty.online ? Icons.gps_fixed_rounded : Icons.gps_off_rounded,
                       size: 16,
-                      color: duty.online ? p.brandInk : p.mutedFg,
+                      color: duty.online ? Colors.white.withValues(alpha: 0.9) : p.mutedFg,
                     ),
                     const SizedBox(width: 6),
                     Expanded(
                       child: Text(
                         duty.gpsStatus ??
                             (duty.online
-                                ? 'Live GPS + 20s heartbeat streaming'
-                                : 'Toggle On Duty to receive pickups and share GPS'),
-                        style: TextStyle(fontSize: 12, color: p.mutedFg, fontWeight: FontWeight.w600),
+                                ? 'Live GPS + 20s dispatch heartbeat active'
+                                : 'Toggle switch On Duty to stream live GPS and claim routes'),
+                        style: TextStyle(
+                          fontSize: 12.5,
+                          fontWeight: FontWeight.w600,
+                          color: duty.online ? Colors.white.withValues(alpha: 0.88) : p.mutedFg,
+                        ),
                       ),
                     ),
                     if (duty.online)
                       TextButton(
+                        style: TextButton.styleFrom(foregroundColor: Colors.white),
                         onPressed: duty.refreshGpsNow,
-                        child: const Text('Ping GPS'),
+                        child: const Text('Sync GPS'),
                       ),
                   ],
                 ),
@@ -505,7 +682,7 @@ class _WorkerCockpitBody extends StatelessWidget {
             children: [
               Expanded(
                 child: MetricCard(
-                  label: 'Queue',
+                  label: 'Active Queue',
                   value: '${openJobs.length}',
                   icon: Icons.route_outlined,
                   accentColor: p.primary,
@@ -515,11 +692,25 @@ class _WorkerCockpitBody extends StatelessWidget {
               const SizedBox(width: 10),
               Expanded(
                 child: MetricCard(
-                  label: 'Done',
+                  label: 'Completed',
                   value: '$completed',
                   icon: Icons.task_alt_rounded,
                   accentColor: p.brand,
                   onTap: () => context.go('/tickets'),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          Row(
+            children: [
+              Expanded(
+                child: MetricCard(
+                  label: 'Hired Jobs',
+                  value: '${activeHires.length}',
+                  icon: Icons.handyman_outlined,
+                  accentColor: p.primary,
+                  onTap: () => context.go('/hire-worker'),
                 ),
               ),
               const SizedBox(width: 10),
@@ -536,12 +727,12 @@ class _WorkerCockpitBody extends StatelessWidget {
           if (activeHires.isNotEmpty) ...[
             const SizedBox(height: 16),
             SurfaceCard(
-              color: p.primarySoft,
-              borderColor: p.primary,
+              color: p.warningSoft,
+              borderColor: p.warning,
               onTap: () => context.go('/hire-worker'),
               child: Row(
                 children: [
-                  Icon(Icons.handyman_rounded, color: p.primary),
+                  Icon(Icons.handyman_rounded, color: p.warningInk),
                   const SizedBox(width: 12),
                   Expanded(
                     child: Text(
@@ -556,7 +747,7 @@ class _WorkerCockpitBody extends StatelessWidget {
           ],
           const SizedBox(height: 18),
           SectionHeader(
-            title: 'Priority Pickup',
+            title: 'Priority Pickup Stop',
             trailing: TextButton(onPressed: () => context.go('/tickets'), child: const Text('Full Queue')),
           ),
           const SizedBox(height: 8),
@@ -564,13 +755,14 @@ class _WorkerCockpitBody extends StatelessWidget {
             SurfaceCard(
               child: Text(
                 duty.online
-                    ? 'No open jobs right now. New city reports will appear automatically.'
-                    : 'Turn On Duty above to receive automated nearby ticket assignments.',
+                    ? 'No open jobs right now. New city reports will route to you automatically.'
+                    : 'Toggle On Duty above to receive nearby waste collection assignments.',
                 style: TextStyle(color: p.mutedFg),
               ),
             )
           else
             SurfaceCard(
+              borderColor: p.primary.withValues(alpha: 0.45),
               onTap: () => TicketDetailSheet.show(context, nextJob).then((_) => onRefresh()),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -589,10 +781,21 @@ class _WorkerCockpitBody extends StatelessWidget {
                     '${nextJob.wasteType} · ${nextJob.description}',
                     maxLines: 2,
                     overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
+                    style: const TextStyle(fontSize: 15.5, fontWeight: FontWeight.w700),
                   ),
                   const SizedBox(height: 6),
-                  Text(nextJob.locationAddress, style: TextStyle(fontSize: 13, color: p.mutedFg)),
+                  Row(
+                    children: [
+                      Icon(Icons.location_on_outlined, size: 16, color: p.mutedFg),
+                      const SizedBox(width: 5),
+                      Expanded(
+                        child: Text(
+                          nextJob.locationAddress,
+                          style: TextStyle(fontSize: 13, color: p.mutedFg),
+                        ),
+                      ),
+                    ],
+                  ),
                   const SizedBox(height: 14),
                   Row(
                     children: [
@@ -630,6 +833,16 @@ class _WorkerCockpitBody extends StatelessWidget {
                         icon: const Icon(Icons.directions_rounded, size: 18),
                         label: const Text('Go'),
                       ),
+                      if (nextJob.citizen?.mobile.isNotEmpty ?? false) ...[
+                        const SizedBox(width: 6),
+                        IconButton.outlined(
+                          tooltip: 'Call Resident',
+                          onPressed: () => launchUrl(
+                            Uri(scheme: 'tel', path: nextJob.citizen!.mobile),
+                          ),
+                          icon: Icon(Icons.call_rounded, size: 18, color: p.primary),
+                        ),
+                      ],
                     ],
                   ),
                 ],
@@ -662,13 +875,13 @@ class _QuickActionTile extends StatelessWidget {
       child: Column(
         children: [
           Container(
-            width: 38,
-            height: 38,
+            width: 40,
+            height: 40,
             decoration: BoxDecoration(
               color: color.withValues(alpha: 0.14),
               borderRadius: BorderRadius.circular(12),
             ),
-            child: Icon(icon, color: color, size: 20),
+            child: Icon(icon, color: color, size: 21),
           ),
           const SizedBox(height: 8),
           Text(

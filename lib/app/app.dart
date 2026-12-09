@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../features/auth/auth_controller.dart';
+import 'app_flavor.dart';
 import 'app_scroll_behavior.dart';
 import 'app_router.dart';
 import 'app_theme.dart';
@@ -29,7 +30,8 @@ class _SmartWasteAppState extends State<SmartWasteApp> {
     final themeController = context.watch<ThemeController>();
 
     return MaterialApp.router(
-      title: 'Smart Waste Management System',
+      debugShowCheckedModeBanner: false,
+      title: AppFlavorConfig.appTitle,
       theme: AppTheme.light,
       darkTheme: AppTheme.dark,
       themeMode: themeController.mode,

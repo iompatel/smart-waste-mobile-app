@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import 'app/app.dart';
+import 'app/app_flavor.dart';
 import 'app/app_theme.dart';
 import 'app/theme_controller.dart';
 import 'core/config.dart';
@@ -18,13 +19,16 @@ import 'services/local/local_api_router.dart';
 import 'services/local/local_database.dart';
 import 'services/portal_api.dart';
 
-void main() {
+void main() => runSmartWasteApp(AppFlavor.citizen);
+
+void runSmartWasteApp(AppFlavor flavor) {
   WidgetsFlutterBinding.ensureInitialized();
-  runApp(const _Bootstrapper());
+  AppFlavorConfig.setCurrent(flavor);
+  runApp(_Bootstrapper(key: ValueKey(flavor.name)));
 }
 
 class _Bootstrapper extends StatefulWidget {
-  const _Bootstrapper();
+  const _Bootstrapper({super.key});
 
   @override
   State<_Bootstrapper> createState() => _BootstrapperState();
@@ -80,8 +84,9 @@ class _BootstrapperState extends State<_Bootstrapper> {
     _dutyController = workerDutyController;
     await workerDutyController.syncFromUser(authController);
 
-    // Warm Render service and refresh /me without blocking initial frame.
-    unawaited(portalApi.wakeService(admin: authController.isAdmin));
+    // Warm Firebase, Render service, and /me without blocking initial frame.
+    unawaited(authController.warmFirebase());
+    unawaited(portalApi.wakeService(admin: AppFlavorConfig.isAdmin || authController.isAdmin));
     unawaited(authController.validateSessionInBackground().then((_) {
       return workerDutyController.syncFromUser(authController);
     }));

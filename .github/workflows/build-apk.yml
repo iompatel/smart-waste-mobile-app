@@ -1,4 +1,4 @@
-name: Build & Release Android APK
+name: Build & Release Split Android APKs
 
 on:
   push:
@@ -10,7 +10,7 @@ permissions:
   contents: write
 
 jobs:
-  verify-and-build-apk:
+  verify-and-build-apks:
     runs-on: ubuntu-latest
 
     steps:
@@ -40,31 +40,40 @@ jobs:
       - name: Run unit and widget tests
         run: flutter test
 
-      - name: Build Android release APK
-        run: flutter build apk --release --dart-define=API_BASE_URL=https://smartwaste-backend-5zei.onrender.com/api
+      - name: Build SmartWaste Citizen APK
+        run: flutter build apk --release --flavor citizen -t lib/main_citizen.dart --dart-define=API_BASE_URL=https://smartwaste-backend-5zei.onrender.com/api
 
-      - name: Stage SmartWasteApp-release.apk
+      - name: Build SmartWaste Worker APK
+        run: flutter build apk --release --flavor worker -t lib/main_worker.dart --dart-define=API_BASE_URL=https://smartwaste-backend-5zei.onrender.com/api
+
+      - name: Build SmartWaste Admin APK
+        run: flutter build apk --release --flavor admin -t lib/main_admin.dart --dart-define=API_BASE_URL=https://smartwaste-backend-5zei.onrender.com/api
+
+      - name: Stage Split Release APKs
         run: |
           mkdir -p artifacts
-          cp build/app/outputs/flutter-apk/app-release.apk artifacts/SmartWasteApp-release.apk
-          ls -lh artifacts/SmartWasteApp-release.apk
+          cp build/app/outputs/flutter-apk/app-citizen-release.apk artifacts/SmartWaste-Citizen-release.apk
+          cp build/app/outputs/flutter-apk/app-worker-release.apk artifacts/SmartWaste-Worker-release.apk
+          cp build/app/outputs/flutter-apk/app-admin-release.apk artifacts/SmartWaste-Admin-release.apk
+          ls -lh artifacts/
 
-      - name: Upload APK workflow artifact
+      - name: Upload Split APKs workflow artifact
         uses: actions/upload-artifact@v4
         with:
-          name: SmartWasteApp-release-apk
-          path: artifacts/SmartWasteApp-release.apk
+          name: SmartWaste-Split-APKs
+          path: artifacts/*.apk
 
-      - name: Publish APK to GitHub Release
+      - name: Publish 3 APKs to GitHub Release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           TAG="apk-latest"
+          NOTES="Latest redesigned separate SmartWaste Citizen, Worker, and Admin APKs built from commit ${{ github.sha }} (each with bespoke launcher icon & synced to SmartWasteWebPortal, MongoDB, and Firebase smartwaste-98f9a)."
           if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release upload "$TAG" artifacts/SmartWasteApp-release.apk --clobber
-            gh release edit "$TAG" --notes "Latest verified SmartWaste Mobile APK built from commit ${{ github.sha }} (Calm Civic Utility UI + full SmartWasteWebPortal sync)."
+            gh release upload "$TAG" artifacts/SmartWaste-Citizen-release.apk artifacts/SmartWaste-Worker-release.apk artifacts/SmartWaste-Admin-release.apk --clobber
+            gh release edit "$TAG" --notes "$NOTES"
           else
-            gh release create "$TAG" artifacts/SmartWasteApp-release.apk \
-              --title "SmartWaste Mobile APK (Latest)" \
-              --notes "Latest verified SmartWaste Mobile APK built from commit ${{ github.sha }} (Calm Civic Utility UI + full SmartWasteWebPortal sync)."
+            gh release create "$TAG" artifacts/SmartWaste-Citizen-release.apk artifacts/SmartWaste-Worker-release.apk artifacts/SmartWaste-Admin-release.apk \
+              --title "SmartWaste Split APKs (Latest)" \
+              --notes "$NOTES"
           fi

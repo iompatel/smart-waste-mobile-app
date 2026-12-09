@@ -2,14 +2,15 @@ import 'dart:math';
 
 import 'package:flutter/material.dart';
 
+import '../../app/app_flavor.dart';
 import '../../app/app_theme.dart';
 import '../../core/widgets/nature_logo.dart';
 
-/// Approved Brand Splash screen (`01`) rendered on `#45BA50` green civic gradient.
+/// Role-tailored branded Splash Screen showing each app's signature logo and gradient.
 class SplashScreen extends StatefulWidget {
-  const SplashScreen({super.key, this.message = 'Connecting your city cleanup portal...'});
+  const SplashScreen({super.key, this.message});
 
-  final String message;
+  final String? message;
 
   @override
   State<SplashScreen> createState() => _SplashScreenState();
@@ -35,17 +36,13 @@ class _SplashScreenState extends State<SplashScreen> with SingleTickerProviderSt
 
   @override
   Widget build(BuildContext context) {
-    final p = AppTheme.paletteOf(context);
+    final flavor = AppFlavorConfig.current;
     return Scaffold(
       body: Container(
         width: double.infinity,
         height: double.infinity,
         decoration: BoxDecoration(
-          gradient: LinearGradient(
-            colors: [p.brand, p.brandInk],
-            begin: Alignment.topLeft,
-            end: Alignment.bottomRight,
-          ),
+          gradient: AppTheme.brandHeroGradient(flavor),
         ),
         child: SafeArea(
           child: Center(
@@ -58,44 +55,65 @@ class _SplashScreenState extends State<SplashScreen> with SingleTickerProviderSt
                     animation: _controller,
                     builder: (context, _) {
                       final t = _controller.value;
-                      final scale = 0.96 + 0.06 * sin(t * 2 * pi);
+                      final scale = 0.97 + 0.05 * sin(t * 2 * pi);
                       return Transform.scale(
                         scale: scale,
                         child: Container(
                           padding: const EdgeInsets.all(14),
                           decoration: BoxDecoration(
-                            color: Colors.white.withValues(alpha: 0.16),
-                            shape: BoxShape.circle,
+                            color: Colors.white.withValues(alpha: 0.14),
+                            borderRadius: BorderRadius.circular(34),
+                            border: Border.all(
+                              color: Colors.white.withValues(alpha: 0.24),
+                            ),
                           ),
-                          child: const NatureLogo(size: 92, inverted: true),
+                          child: const NatureLogo(size: 104, inverted: true),
                         ),
                       );
                     },
                   ),
                   const SizedBox(height: 22),
-                  const Text(
-                    'Smart Waste',
-                    style: TextStyle(
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
+                    decoration: BoxDecoration(
+                      color: Colors.white.withValues(alpha: 0.16),
+                      borderRadius: BorderRadius.circular(999),
+                      border: Border.all(color: Colors.white.withValues(alpha: 0.28)),
+                    ),
+                    child: Text(
+                      AppFlavorConfig.portalBadge,
+                      style: const TextStyle(
+                        color: Colors.white,
+                        fontSize: 11,
+                        fontWeight: FontWeight.w800,
+                        letterSpacing: 1.1,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  Text(
+                    AppFlavorConfig.appTitle,
+                    style: const TextStyle(
                       color: Colors.white,
                       fontSize: 30,
                       fontWeight: FontWeight.w800,
-                      letterSpacing: -0.5,
+                      letterSpacing: -0.6,
                     ),
                     textAlign: TextAlign.center,
                   ),
                   const SizedBox(height: 6),
                   Text(
-                    'Cleaner neighborhoods · Verified pickups',
+                    AppFlavorConfig.splashTagline,
                     style: TextStyle(
                       color: Colors.white.withValues(alpha: 0.92),
-                      fontSize: 15,
+                      fontSize: 14.5,
                       fontWeight: FontWeight.w500,
                     ),
                     textAlign: TextAlign.center,
                   ),
                   const SizedBox(height: 24),
                   Text(
-                    widget.message,
+                    widget.message ?? AppFlavorConfig.splashStatusMessage,
                     style: TextStyle(
                       color: Colors.white.withValues(alpha: 0.8),
                       fontSize: 13,
@@ -109,7 +127,8 @@ class _SplashScreenState extends State<SplashScreen> with SingleTickerProviderSt
                       return Row(
                         mainAxisSize: MainAxisSize.min,
                         children: List.generate(3, (index) {
-                          final value = (sin(((_controller.value + index * 0.2) * 2 * pi)) + 1) / 2;
+                          final value =
+                              (sin(((_controller.value + index * 0.2) * 2 * pi)) + 1) / 2;
                           return Padding(
                             padding: const EdgeInsets.symmetric(horizontal: 5),
                             child: Opacity(

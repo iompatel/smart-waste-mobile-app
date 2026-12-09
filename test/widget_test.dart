@@ -3,6 +3,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'package:smart_waste_mobile/app/app_flavor.dart';
 import 'package:smart_waste_mobile/app/app_theme.dart';
 import 'package:smart_waste_mobile/core/config.dart';
 import 'package:smart_waste_mobile/core/services/device_location_service.dart';
@@ -127,7 +128,7 @@ void main() {
     expect(fleet.workers.single.activeTickets.single.ticketCode, 'SWM-000042');
   });
 
-  testWidgets('LoginScreen renders Calm Civic portal tabs for Citizen, Worker, and Admin', (
+  testWidgets('LoginScreen renders dedicated branded UI per app flavor', (
     WidgetTester tester,
   ) async {
     SharedPreferences.setMockInitialValues({});
@@ -142,35 +143,51 @@ void main() {
       locationService: DeviceLocationService(),
     );
 
-    await tester.pumpWidget(
-      MultiProvider(
-        providers: [
-          Provider.value(value: storage),
-          Provider.value(value: portalApi),
-          ChangeNotifierProvider.value(value: auth),
-          ChangeNotifierProvider.value(value: duty),
-        ],
-        child: MaterialApp(
-          theme: AppTheme.light,
-          home: const LoginScreen(),
-        ),
-      ),
-    );
+    Widget buildHost() => MultiProvider(
+          providers: [
+            Provider.value(value: storage),
+            Provider.value(value: portalApi),
+            ChangeNotifierProvider.value(value: auth),
+            ChangeNotifierProvider.value(value: duty),
+          ],
+          child: MaterialApp(
+            theme: AppTheme.light,
+            home: const LoginScreen(),
+          ),
+        );
 
-    expect(find.text('Smart Waste'), findsOneWidget);
-    expect(find.text('Citizen'), findsOneWidget);
-    expect(find.text('Worker'), findsOneWidget);
-    expect(find.text('Admin'), findsOneWidget);
-    expect(find.text('Welcome back'), findsOneWidget);
+    // 1. Citizen App Flavor
+    AppFlavorConfig.setCurrent(AppFlavor.citizen);
+    expect(AppFlavorConfig.packageId, 'com.example.smart_waste_mobile');
+    expect(AppFlavorConfig.expectedRole, 'user');
+    await tester.pumpWidget(buildHost());
+    expect(find.text('SmartWaste Citizen'), findsOneWidget);
+    expect(find.text('Citizen Sign In'), findsOneWidget);
+    expect(find.text('Continue with Google'), findsOneWidget);
+    expect(find.text('Create Citizen Account'), findsOneWidget);
+    expect(find.text('Worker Field Login'), findsNothing);
 
-    await tester.tap(find.text('Worker'));
-    await tester.pumpAndSettle();
+    // 2. Worker App Flavor
+    AppFlavorConfig.setCurrent(AppFlavor.worker);
+    expect(AppFlavorConfig.packageId, 'com.example.smart_waste_worker');
+    expect(AppFlavorConfig.expectedRole, 'worker');
+    await tester.pumpWidget(buildHost());
+    expect(find.text('SmartWaste Worker'), findsOneWidget);
     expect(find.text('Worker Field Login'), findsOneWidget);
+    expect(find.text('Sign In to Field Cockpit'), findsOneWidget);
+    expect(find.text('Continue with Google'), findsNothing);
 
-    await tester.tap(find.text('Admin'));
-    await tester.pumpAndSettle();
+    // 3. Admin App Flavor
+    AppFlavorConfig.setCurrent(AppFlavor.admin);
+    expect(AppFlavorConfig.packageId, 'com.example.smart_waste_admin');
+    expect(AppFlavorConfig.expectedRole, 'admin');
+    await tester.pumpWidget(buildHost());
+    expect(find.text('SmartWaste Admin'), findsOneWidget);
     expect(find.text('Admin Command Sign In'), findsOneWidget);
+    expect(find.text('Open City Command'), findsOneWidget);
+    expect(find.text('Create Citizen Account'), findsNothing);
 
+    AppFlavorConfig.setCurrent(AppFlavor.citizen);
     duty.dispose();
   });
 }

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
 
+import '../../app/app_flavor.dart';
 import '../../app/app_theme.dart';
 import '../../core/widgets/glass_card.dart';
 import '../../core/widgets/nature_logo.dart';
@@ -10,9 +11,8 @@ import '../../services/api_exception.dart';
 import '../worker/worker_duty_controller.dart';
 import 'auth_controller.dart';
 
-enum _LoginPortal { citizen, worker, admin }
-
-/// Unified Calm Civic Utility Sign-In supporting Citizen (`02`), Worker (`05`), and Admin (`06`).
+/// Role-dedicated Login screen redesigned separately for SmartWaste Citizen, Worker, and Admin apps.
+/// All three apps connect cleanly to the shared SmartWasteWebPortal, MongoDB cluster, and Firebase backend.
 class LoginScreen extends StatefulWidget {
   const LoginScreen({super.key});
 
@@ -27,7 +27,6 @@ class _LoginScreenState extends State<LoginScreen> {
   final _gatewayUserController = TextEditingController();
   final _gatewayPassController = TextEditingController();
 
-  _LoginPortal _portal = _LoginPortal.citizen;
   bool _passwordObscured = true;
   bool _loading = false;
   bool _googleLoading = false;
@@ -59,8 +58,8 @@ class _LoginScreenState extends State<LoginScreen> {
     final auth = context.read<AuthController>();
     final duty = context.read<WorkerDutyController>();
     try {
-      switch (_portal) {
-        case _LoginPortal.citizen:
+      switch (AppFlavorConfig.current) {
+        case AppFlavor.citizen:
           await auth.login(
             email: _identifierController.text.trim(),
             password: _passwordController.text,
@@ -69,7 +68,7 @@ class _LoginScreenState extends State<LoginScreen> {
             context.go(auth.needsContactDetails() ? '/profile' : '/dashboard');
           }
           break;
-        case _LoginPortal.worker:
+        case AppFlavor.worker:
           await auth.workerLogin(
             identifier: _identifierController.text.trim(),
             password: _passwordController.text,
@@ -77,7 +76,7 @@ class _LoginScreenState extends State<LoginScreen> {
           await duty.syncFromUser(auth);
           if (mounted) context.go('/dashboard');
           break;
-        case _LoginPortal.admin:
+        case AppFlavor.admin:
           await auth.adminLogin(
             email: _identifierController.text.trim(),
             password: _passwordController.text,
@@ -90,7 +89,7 @@ class _LoginScreenState extends State<LoginScreen> {
     } on ApiException catch (e) {
       if (!mounted) return;
       final needsVerify = e.code == 'EMAIL_NOT_VERIFIED';
-      final needsGateway = _portal == _LoginPortal.admin &&
+      final needsGateway = AppFlavorConfig.isAdmin &&
           e.statusCode == 401 &&
           e.message.toLowerCase().contains('gateway');
       setState(() {
@@ -175,412 +174,391 @@ class _LoginScreenState extends State<LoginScreen> {
   @override
   Widget build(BuildContext context) {
     final p = AppTheme.paletteOf(context);
-    final isWorker = _portal == _LoginPortal.worker;
-    final isAdmin = _portal == _LoginPortal.admin;
+    final flavor = AppFlavorConfig.current;
+    final isCitizen = flavor == AppFlavor.citizen;
+    final isWorker = flavor == AppFlavor.worker;
+    final isAdmin = flavor == AppFlavor.admin;
+
+    final heroTitle = switch (flavor) {
+      AppFlavor.citizen => 'Citizen Sign In',
+      AppFlavor.worker => 'Worker Field Login',
+      AppFlavor.admin => 'Admin Command Sign In',
+    };
+    final heroSubtitle = switch (flavor) {
+      AppFlavor.citizen => 'Sign in with email or Google to report issues, hire crew & track live.',
+      AppFlavor.worker => 'Sign in with your numeric Operative ID or assigned work email.',
+      AppFlavor.admin => 'Authenticated gateway to live fleet radar, leaves & municipal registers.',
+    };
 
     return Scaffold(
-      body: Container(
-        decoration: BoxDecoration(
-          gradient: LinearGradient(
-            begin: Alignment.topCenter,
-            end: Alignment.bottomCenter,
-            colors: [
-              isAdmin ? p.adminHeroStart : p.heroStart,
-              p.bg,
-            ],
-            stops: const [0, 0.36],
-          ),
-        ),
-        child: SafeArea(
-          child: Center(
-            child: SingleChildScrollView(
-              padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 20),
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 460),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: [
-                        const NatureLogo(size: 52),
-                        const SizedBox(width: 14),
-                        Flexible(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                'Smart Waste',
-                                style: Theme.of(context).textTheme.headlineSmall?.copyWith(
-                                      fontWeight: FontWeight.w800,
-                                      letterSpacing: -0.4,
-                                    ),
-                              ),
-                              Text(
-                                isWorker
-                                    ? 'Field Operative Console'
-                                    : isAdmin
-                                        ? 'Command Administration'
-                                        : 'Civic Cleanup Portal',
-                                style: TextStyle(fontSize: 13, color: p.mutedFg, fontWeight: FontWeight.w600),
-                              ),
-                            ],
+      body: CustomScrollView(
+        slivers: [
+          SliverToBoxAdapter(
+            child: Container(
+              width: double.infinity,
+              decoration: BoxDecoration(
+                gradient: AppTheme.brandHeroGradient(flavor),
+                borderRadius: const BorderRadius.vertical(bottom: Radius.circular(32)),
+              ),
+              child: SafeArea(
+                bottom: false,
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(24, 26, 24, 34),
+                  child: Column(
+                    children: [
+                      const NatureLogo(size: 78, inverted: true),
+                      const SizedBox(height: 14),
+                      Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+                        decoration: BoxDecoration(
+                          color: Colors.white.withValues(alpha: 0.16),
+                          borderRadius: BorderRadius.circular(999),
+                          border: Border.all(color: Colors.white.withValues(alpha: 0.28)),
+                        ),
+                        child: Text(
+                          AppFlavorConfig.portalBadge,
+                          style: const TextStyle(
+                            color: Colors.white,
+                            fontSize: 10.5,
+                            fontWeight: FontWeight.w800,
+                            letterSpacing: 1.1,
                           ),
                         ),
-                      ],
-                    ),
-                    const SizedBox(height: 22),
-                    _PortalTabs(
-                      selected: _portal,
-                      onSelect: (next) {
-                        setState(() {
-                          _portal = next;
-                          _error = '';
-                          _info = '';
-                          _emailNeedsVerification = false;
-                        });
-                      },
-                    ),
-                    const SizedBox(height: 16),
-                    GlassCard(
-                      child: Form(
-                        key: _formKey,
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.stretch,
-                          children: [
-                            Text(
-                              isWorker
-                                  ? 'Worker Field Login'
-                                  : isAdmin
-                                      ? 'Admin Command Sign In'
-                                      : 'Welcome back',
-                              style: Theme.of(context).textTheme.titleLarge?.copyWith(
-                                    fontWeight: FontWeight.w800,
-                                    letterSpacing: -0.3,
-                                  ),
-                            ),
-                            const SizedBox(height: 4),
-                            Text(
-                              isWorker
-                                  ? 'Sign in with your Operative numeric ID or assigned work email.'
-                                  : isAdmin
-                                      ? 'Connects to the protected Admin session gateway.'
-                                      : 'Sign in with Firebase email or Google to report bins & track trucks live.',
-                              style: TextStyle(fontSize: 13.5, color: p.mutedFg, height: 1.35),
-                            ),
-                            const SizedBox(height: 18),
-                            if (_error.isNotEmpty) ...[
-                              Container(
-                                padding: const EdgeInsets.all(12),
-                                decoration: BoxDecoration(
-                                  color: _emailNeedsVerification ? p.warningSoft : p.dangerSoft,
-                                  borderRadius: BorderRadius.circular(12),
-                                ),
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    Text(
-                                      _error,
-                                      style: TextStyle(
-                                        fontSize: 13,
-                                        fontWeight: FontWeight.w600,
-                                        color: _emailNeedsVerification ? p.warningInk : p.dangerInk,
-                                      ),
-                                    ),
-                                    if (_emailNeedsVerification) ...[
-                                      const SizedBox(height: 8),
-                                      Wrap(
-                                        spacing: 8,
-                                        runSpacing: 8,
-                                        children: [
-                                          OutlinedButton(
-                                            onPressed: _resendingVerification ? null : _resendVerificationEmail,
-                                            child: Text(
-                                              _resendingVerification ? 'Sending...' : 'Resend Link',
-                                            ),
-                                          ),
-                                          FilledButton(
-                                            onPressed: _loading ? null : _completeAfterVerify,
-                                            child: const Text("I've Verified"),
-                                          ),
-                                        ],
-                                      ),
-                                    ],
-                                  ],
-                                ),
-                              ),
-                              const SizedBox(height: 14),
-                            ],
-                            if (_info.isNotEmpty) ...[
-                              Container(
-                                padding: const EdgeInsets.all(12),
-                                decoration: BoxDecoration(
-                                  color: p.successSoft,
-                                  borderRadius: BorderRadius.circular(12),
-                                ),
-                                child: Text(
-                                  _info,
-                                  style: TextStyle(
-                                    fontSize: 13,
-                                    fontWeight: FontWeight.w600,
-                                    color: p.successInk,
-                                  ),
-                                ),
-                              ),
-                              const SizedBox(height: 14),
-                            ],
-                            TextFormField(
-                              controller: _identifierController,
-                              keyboardType:
-                                  isWorker ? TextInputType.text : TextInputType.emailAddress,
-                              textInputAction: TextInputAction.next,
-                              decoration: InputDecoration(
-                                labelText: isWorker ? 'Worker ID or Email' : 'Email Address',
-                                hintText: isWorker ? 'e.g. 104 or worker@city.gov' : 'name@example.com',
-                                prefixIcon: Icon(
-                                  isWorker ? Icons.badge_outlined : Icons.mail_outline_rounded,
-                                ),
-                              ),
-                              validator: (val) {
-                                final clean = val?.trim() ?? '';
-                                if (clean.isEmpty) {
-                                  return isWorker
-                                      ? 'Enter your Worker ID or email.'
-                                      : 'Enter your email address.';
-                                }
-                                if (!isWorker && !clean.contains('@')) {
-                                  return 'Enter a valid email address.';
-                                }
-                                return null;
-                              },
-                            ),
-                            const SizedBox(height: 14),
-                            TextFormField(
-                              controller: _passwordController,
-                              obscureText: _passwordObscured,
-                              textInputAction: TextInputAction.done,
-                              onFieldSubmitted: (_) => _submit(),
-                              decoration: InputDecoration(
-                                labelText: 'Password',
-                                prefixIcon: const Icon(Icons.lock_outline_rounded),
-                                suffixIcon: IconButton(
-                                  tooltip: _passwordObscured ? 'Show password' : 'Hide password',
-                                  onPressed: () {
-                                    setState(() => _passwordObscured = !_passwordObscured);
-                                  },
-                                  icon: Icon(
-                                    _passwordObscured
-                                        ? Icons.visibility_outlined
-                                        : Icons.visibility_off_outlined,
-                                  ),
-                                ),
-                              ),
-                              validator: (val) =>
-                                  (val == null || val.isEmpty) ? 'Enter your password.' : null,
-                            ),
-                            if (isAdmin) ...[
-                              const SizedBox(height: 8),
-                              Align(
-                                alignment: Alignment.centerLeft,
-                                child: TextButton.icon(
-                                  onPressed: () {
-                                    setState(() => _showGatewayFields = !_showGatewayFields);
-                                  },
-                                  icon: Icon(
-                                    _showGatewayFields
-                                        ? Icons.expand_less
-                                        : Icons.shield_outlined,
-                                    size: 18,
-                                  ),
-                                  label: Text(
-                                    _showGatewayFields
-                                        ? 'Hide Edge Gateway Credentials'
-                                        : 'Edge Gateway Basic Auth (Cloudflare)',
-                                  ),
-                                ),
-                              ),
-                              if (_showGatewayFields) ...[
-                                Container(
-                                  padding: const EdgeInsets.all(12),
-                                  decoration: BoxDecoration(
-                                    color: p.subtleCard,
-                                    borderRadius: BorderRadius.circular(14),
-                                    border: Border.all(color: p.border),
-                                  ),
-                                  child: Column(
-                                    children: [
-                                      TextFormField(
-                                        controller: _gatewayUserController,
-                                        decoration: const InputDecoration(
-                                          labelText: 'Gateway Username (Optional)',
-                                          prefixIcon: Icon(Icons.vpn_key_outlined, size: 18),
-                                        ),
-                                      ),
-                                      const SizedBox(height: 10),
-                                      TextFormField(
-                                        controller: _gatewayPassController,
-                                        obscureText: true,
-                                        decoration: const InputDecoration(
-                                          labelText: 'Gateway Password',
-                                          prefixIcon: Icon(Icons.password_outlined, size: 18),
-                                        ),
-                                      ),
-                                    ],
-                                  ),
-                                ),
-                              ],
-                            ],
-                            if (!isWorker && !isAdmin) ...[
-                              const SizedBox(height: 4),
-                              Align(
-                                alignment: Alignment.centerRight,
-                                child: TextButton(
-                                  onPressed: () => context.go('/forgot-password'),
-                                  child: const Text('Forgot password?'),
-                                ),
-                              ),
-                            ] else
-                              const SizedBox(height: 16),
-                            PrimaryButton(
-                              label: isWorker
-                                  ? 'Sign In to Field Cockpit'
-                                  : isAdmin
-                                      ? 'Open Admin Command'
-                                      : 'Sign In',
-                              icon: isWorker
-                                  ? Icons.local_shipping_outlined
-                                  : isAdmin
-                                      ? Icons.admin_panel_settings_outlined
-                                      : Icons.login_rounded,
-                              loading: _loading,
-                              onPressed: _submit,
-                            ),
-                            if (_portal == _LoginPortal.citizen) ...[
-                              const SizedBox(height: 16),
-                              Row(
-                                children: [
-                                  Expanded(child: Divider(color: p.border)),
-                                  Padding(
-                                    padding: const EdgeInsets.symmetric(horizontal: 12),
-                                    child: Text(
-                                      'or continue with',
-                                      style: TextStyle(fontSize: 12, color: p.mutedFg),
-                                    ),
-                                  ),
-                                  Expanded(child: Divider(color: p.border)),
-                                ],
-                              ),
-                              const SizedBox(height: 14),
-                              OutlinedButton.icon(
-                                onPressed: _googleLoading ? null : _loginWithGoogle,
-                                icon: _googleLoading
-                                    ? const SizedBox(
-                                        width: 18,
-                                        height: 18,
-                                        child: CircularProgressIndicator(strokeWidth: 2),
-                                      )
-                                    : const Icon(Icons.g_mobiledata_rounded, size: 26),
-                                label: const Text('Continue with Google'),
-                              ),
-                              const SizedBox(height: 16),
-                              Wrap(
-                                alignment: WrapAlignment.center,
-                                crossAxisAlignment: WrapCrossAlignment.center,
-                                children: [
-                                  Text(
-                                    'New resident? ',
-                                    style: TextStyle(color: p.mutedFg, fontSize: 13.5),
-                                  ),
-                                  TextButton(
-                                    onPressed: () => context.go('/signup'),
-                                    child: const Text('Create Citizen Account'),
-                                  ),
-                                ],
-                              ),
-                            ],
-                          ],
+                      ),
+                      const SizedBox(height: 10),
+                      Text(
+                        AppFlavorConfig.appTitle,
+                        textAlign: TextAlign.center,
+                        style: const TextStyle(
+                          color: Colors.white,
+                          fontSize: 25,
+                          fontWeight: FontWeight.w800,
+                          letterSpacing: -0.5,
                         ),
                       ),
-                    ),
-                  ],
+                      const SizedBox(height: 4),
+                      Text(
+                        AppFlavorConfig.splashTagline,
+                        textAlign: TextAlign.center,
+                        style: TextStyle(
+                          color: Colors.white.withValues(alpha: 0.88),
+                          fontSize: 13.5,
+                          fontWeight: FontWeight.w500,
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
               ),
             ),
           ),
-        ),
-      ),
-    );
-  }
-}
-
-class _PortalTabs extends StatelessWidget {
-  const _PortalTabs({required this.selected, required this.onSelect});
-
-  final _LoginPortal selected;
-  final void Function(_LoginPortal next) onSelect;
-
-  @override
-  Widget build(BuildContext context) {
-    final p = AppTheme.paletteOf(context);
-    return Container(
-      padding: const EdgeInsets.all(4),
-      decoration: BoxDecoration(
-        color: p.subtleCard,
-        borderRadius: BorderRadius.circular(18),
-        border: Border.all(color: p.border),
-      ),
-      child: Row(
-        children: [
-          _tab(context, _LoginPortal.citizen, 'Citizen', Icons.person_outline_rounded),
-          _tab(context, _LoginPortal.worker, 'Worker', Icons.engineering_outlined),
-          _tab(context, _LoginPortal.admin, 'Admin', Icons.shield_outlined),
-        ],
-      ),
-    );
-  }
-
-  Widget _tab(BuildContext context, _LoginPortal item, String label, IconData icon) {
-    final p = AppTheme.paletteOf(context);
-    final active = selected == item;
-    return Expanded(
-      child: InkWell(
-        borderRadius: BorderRadius.circular(14),
-        onTap: () => onSelect(item),
-        child: Container(
-          padding: const EdgeInsets.symmetric(vertical: 10),
-          decoration: BoxDecoration(
-            color: active ? p.card : Colors.transparent,
-            borderRadius: BorderRadius.circular(14),
-            boxShadow: active
-                ? [
-                    BoxShadow(
-                      color: Colors.black.withValues(alpha: 0.06),
-                      blurRadius: 6,
-                      offset: const Offset(0, 2),
-                    ),
-                  ]
-                : null,
-          ),
-          child: Row(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              Icon(icon, size: 16, color: active ? p.primary : p.mutedFg),
-              const SizedBox(width: 5),
-              Flexible(
-                child: Text(
-                  label,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    fontSize: 13,
-                    fontWeight: FontWeight.w700,
-                    color: active ? p.fg : p.mutedFg,
+          SliverPadding(
+            padding: const EdgeInsets.fromLTRB(18, 18, 18, 28),
+            sliver: SliverToBoxAdapter(
+              child: Center(
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 460),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      GlassCard(
+                        child: Form(
+                          key: _formKey,
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              Text(
+                                heroTitle,
+                                style: Theme.of(context).textTheme.titleLarge?.copyWith(
+                                      fontWeight: FontWeight.w800,
+                                      letterSpacing: -0.3,
+                                    ),
+                              ),
+                              const SizedBox(height: 4),
+                              Text(
+                                heroSubtitle,
+                                style: TextStyle(fontSize: 13.5, color: p.mutedFg, height: 1.38),
+                              ),
+                              const SizedBox(height: 18),
+                              if (_error.isNotEmpty) ...[
+                                Container(
+                                  padding: const EdgeInsets.all(12),
+                                  decoration: BoxDecoration(
+                                    color: _emailNeedsVerification ? p.warningSoft : p.dangerSoft,
+                                    borderRadius: BorderRadius.circular(14),
+                                    border: Border.all(
+                                      color: _emailNeedsVerification
+                                          ? p.warning.withValues(alpha: 0.45)
+                                          : p.danger.withValues(alpha: 0.45),
+                                    ),
+                                  ),
+                                  child: Column(
+                                    crossAxisAlignment: CrossAxisAlignment.start,
+                                    children: [
+                                      Text(
+                                        _error,
+                                        style: TextStyle(
+                                          fontSize: 13,
+                                          fontWeight: FontWeight.w600,
+                                          color: _emailNeedsVerification ? p.warningInk : p.dangerInk,
+                                        ),
+                                      ),
+                                      if (_emailNeedsVerification) ...[
+                                        const SizedBox(height: 8),
+                                        Wrap(
+                                          spacing: 8,
+                                          runSpacing: 8,
+                                          children: [
+                                            OutlinedButton(
+                                              onPressed: _resendingVerification
+                                                  ? null
+                                                  : _resendVerificationEmail,
+                                              child: Text(
+                                                _resendingVerification
+                                                    ? 'Sending...'
+                                                    : 'Resend Link',
+                                              ),
+                                            ),
+                                            FilledButton(
+                                              onPressed: _loading ? null : _completeAfterVerify,
+                                              child: const Text("I've Verified"),
+                                            ),
+                                          ],
+                                        ),
+                                      ],
+                                    ],
+                                  ),
+                                ),
+                                const SizedBox(height: 14),
+                              ],
+                              if (_info.isNotEmpty) ...[
+                                Container(
+                                  padding: const EdgeInsets.all(12),
+                                  decoration: BoxDecoration(
+                                    color: p.successSoft,
+                                    borderRadius: BorderRadius.circular(14),
+                                  ),
+                                  child: Text(
+                                    _info,
+                                    style: TextStyle(
+                                      fontSize: 13,
+                                      fontWeight: FontWeight.w600,
+                                      color: p.successInk,
+                                    ),
+                                  ),
+                                ),
+                                const SizedBox(height: 14),
+                              ],
+                              TextFormField(
+                                controller: _identifierController,
+                                keyboardType:
+                                    isWorker ? TextInputType.text : TextInputType.emailAddress,
+                                textInputAction: TextInputAction.next,
+                                decoration: InputDecoration(
+                                  labelText: isWorker ? 'Worker ID or Email' : 'Email Address',
+                                  hintText:
+                                      isWorker ? 'e.g. 104 or worker@city.gov' : 'name@example.com',
+                                  prefixIcon: Icon(
+                                    isWorker ? Icons.badge_outlined : Icons.mail_outline_rounded,
+                                  ),
+                                ),
+                                validator: (val) {
+                                  final clean = val?.trim() ?? '';
+                                  if (clean.isEmpty) {
+                                    return isWorker
+                                        ? 'Enter your Worker ID or email.'
+                                        : 'Enter your email address.';
+                                  }
+                                  if (!isWorker && !clean.contains('@')) {
+                                    return 'Enter a valid email address.';
+                                  }
+                                  return null;
+                                },
+                              ),
+                              const SizedBox(height: 14),
+                              TextFormField(
+                                controller: _passwordController,
+                                obscureText: _passwordObscured,
+                                textInputAction: TextInputAction.done,
+                                onFieldSubmitted: (_) => _submit(),
+                                decoration: InputDecoration(
+                                  labelText: 'Password',
+                                  prefixIcon: const Icon(Icons.lock_outline_rounded),
+                                  suffixIcon: IconButton(
+                                    tooltip:
+                                        _passwordObscured ? 'Show password' : 'Hide password',
+                                    onPressed: () {
+                                      setState(() => _passwordObscured = !_passwordObscured);
+                                    },
+                                    icon: Icon(
+                                      _passwordObscured
+                                          ? Icons.visibility_outlined
+                                          : Icons.visibility_off_outlined,
+                                    ),
+                                  ),
+                                ),
+                                validator: (val) =>
+                                    (val == null || val.isEmpty) ? 'Enter your password.' : null,
+                              ),
+                              if (isAdmin) ...[
+                                const SizedBox(height: 8),
+                                Align(
+                                  alignment: Alignment.centerLeft,
+                                  child: TextButton.icon(
+                                    onPressed: () {
+                                      setState(() => _showGatewayFields = !_showGatewayFields);
+                                    },
+                                    icon: Icon(
+                                      _showGatewayFields
+                                          ? Icons.expand_less
+                                          : Icons.shield_outlined,
+                                      size: 18,
+                                    ),
+                                    label: Text(
+                                      _showGatewayFields
+                                          ? 'Hide Edge Gateway Credentials'
+                                          : 'Edge Gateway Basic Auth (Cloudflare)',
+                                    ),
+                                  ),
+                                ),
+                                if (_showGatewayFields) ...[
+                                  Container(
+                                    padding: const EdgeInsets.all(12),
+                                    decoration: BoxDecoration(
+                                      color: p.subtleCard,
+                                      borderRadius: BorderRadius.circular(14),
+                                      border: Border.all(color: p.border),
+                                    ),
+                                    child: Column(
+                                      children: [
+                                        TextFormField(
+                                          controller: _gatewayUserController,
+                                          decoration: const InputDecoration(
+                                            labelText: 'Gateway Username (Optional)',
+                                            prefixIcon: Icon(Icons.vpn_key_outlined, size: 18),
+                                          ),
+                                        ),
+                                        const SizedBox(height: 10),
+                                        TextFormField(
+                                          controller: _gatewayPassController,
+                                          obscureText: true,
+                                          decoration: const InputDecoration(
+                                            labelText: 'Gateway Password',
+                                            prefixIcon: Icon(Icons.password_outlined, size: 18),
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                ],
+                              ],
+                              if (isCitizen) ...[
+                                const SizedBox(height: 4),
+                                Align(
+                                  alignment: Alignment.centerRight,
+                                  child: TextButton(
+                                    onPressed: () => context.go('/forgot-password'),
+                                    child: const Text('Forgot password?'),
+                                  ),
+                                ),
+                              ] else
+                                const SizedBox(height: 16),
+                              PrimaryButton(
+                                backgroundColor: isWorker ? p.primary : (isAdmin ? p.primary : p.brand),
+                                label: isWorker
+                                    ? 'Sign In to Field Cockpit'
+                                    : isAdmin
+                                        ? 'Open City Command'
+                                        : 'Sign In',
+                                icon: isWorker
+                                    ? Icons.local_shipping_outlined
+                                    : isAdmin
+                                        ? Icons.admin_panel_settings_outlined
+                                        : Icons.login_rounded,
+                                loading: _loading,
+                                onPressed: _submit,
+                              ),
+                              if (isCitizen) ...[
+                                const SizedBox(height: 16),
+                                Row(
+                                  children: [
+                                    Expanded(child: Divider(color: p.border)),
+                                    Padding(
+                                      padding: const EdgeInsets.symmetric(horizontal: 12),
+                                      child: Text(
+                                        'or continue with',
+                                        style: TextStyle(fontSize: 12, color: p.mutedFg),
+                                      ),
+                                    ),
+                                    Expanded(child: Divider(color: p.border)),
+                                  ],
+                                ),
+                                const SizedBox(height: 14),
+                                OutlinedButton.icon(
+                                  onPressed: _googleLoading ? null : _loginWithGoogle,
+                                  icon: _googleLoading
+                                      ? const SizedBox(
+                                          width: 18,
+                                          height: 18,
+                                          child: CircularProgressIndicator(strokeWidth: 2),
+                                        )
+                                      : const Icon(Icons.g_mobiledata_rounded, size: 26),
+                                  label: const Text('Continue with Google'),
+                                ),
+                                const SizedBox(height: 14),
+                                Wrap(
+                                  alignment: WrapAlignment.center,
+                                  crossAxisAlignment: WrapCrossAlignment.center,
+                                  children: [
+                                    Text(
+                                      'New resident? ',
+                                      style: TextStyle(color: p.mutedFg, fontSize: 13.5),
+                                    ),
+                                    TextButton(
+                                      onPressed: () => context.go('/signup'),
+                                      child: const Text('Create Citizen Account'),
+                                    ),
+                                  ],
+                                ),
+                              ],
+                              if (isWorker) ...[
+                                const SizedBox(height: 14),
+                                Container(
+                                  padding: const EdgeInsets.all(11),
+                                  decoration: BoxDecoration(
+                                    color: p.subtleCard,
+                                    borderRadius: BorderRadius.circular(12),
+                                  ),
+                                  child: Text(
+                                    'Field operative credentials are provisioned by your Municipal Admin desk.',
+                                    textAlign: TextAlign.center,
+                                    style: TextStyle(fontSize: 12, color: p.mutedFg),
+                                  ),
+                                ),
+                              ],
+                            ],
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: 16),
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          Icon(Icons.cloud_done_outlined, size: 15, color: p.mutedFg),
+                          const SizedBox(width: 6),
+                          Text(
+                            'Connected · SmartWasteWebPortal · MongoDB · Firebase',
+                            style: TextStyle(fontSize: 11.5, color: p.mutedFg, fontWeight: FontWeight.w600),
+                          ),
+                        ],
+                      ),
+                    ],
                   ),
                 ),
               ),
-            ],
+            ),
           ),
-        ),
+        ],
       ),
     );
   }

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 
 import '../core/widgets/app_shell.dart';
+import 'app_flavor.dart';
 import '../features/admin/admin_accounts_screen.dart';
 import '../features/admin/admin_activity_screen.dart';
 import '../features/admin/admin_broadcast_screen.dart';
@@ -29,7 +30,7 @@ class AppRouter {
   final AuthController _auth;
 
   late final GoRouter router = GoRouter(
-    initialLocation: '/dashboard',
+    initialLocation: AppFlavorConfig.defaultHomeRoute,
     refreshListenable: _auth,
     redirect: _redirect,
     routes: [
@@ -85,29 +86,33 @@ class AppRouter {
     };
 
     if (!_auth.isAuthenticated) {
-      return publicRoutes.contains(location) ? null : '/login';
+      if (location == '/login') return null;
+      if (AppFlavorConfig.isCitizen && (location == '/signup' || location == '/forgot-password')) {
+        return null;
+      }
+      return '/login';
     }
 
     final role = _auth.currentUser?.role;
-    final defaultHome = role == 'admin' ? '/admin-panel' : '/dashboard';
+    final defaultHome = AppFlavorConfig.isAdmin || role == 'admin' ? '/admin-panel' : '/dashboard';
 
     if (publicRoutes.contains(location)) {
-      return _auth.needsContactDetails() ? '/profile' : defaultHome;
+      return AppFlavorConfig.isCitizen && _auth.needsContactDetails() ? '/profile' : defaultHome;
     }
 
-    if (_auth.needsContactDetails()) {
+    if (AppFlavorConfig.isCitizen && _auth.needsContactDetails()) {
       return location == '/profile' ? null : '/profile';
     }
 
-    if (role == 'admin' && location == '/dashboard') {
+    if ((AppFlavorConfig.isAdmin || role == 'admin') && location == '/dashboard') {
       return '/admin-panel';
     }
 
-    if (role != 'admin' && adminRoutes.contains(location)) {
+    if ((!AppFlavorConfig.isAdmin || role != 'admin') && adminRoutes.contains(location)) {
       return '/dashboard';
     }
 
-    if (role != 'worker' && location == '/worker-leaves') {
+    if ((!AppFlavorConfig.isWorker || role != 'worker') && location == '/worker-leaves') {
       return defaultHome;
     }
 

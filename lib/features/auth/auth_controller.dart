@@ -5,6 +5,8 @@ import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/foundation.dart';
 import 'package:google_sign_in/google_sign_in.dart';
 
+import '../../app/app_flavor.dart';
+import '../../app/firebase_options.dart';
 import '../../core/config.dart';
 import '../../core/storage/app_storage.dart';
 import '../../models/user.dart';
@@ -68,10 +70,32 @@ class AuthController extends ChangeNotifier {
   Future<void> _ensureFirebase() async {
     try {
       if (Firebase.apps.isEmpty) {
-        await Firebase.initializeApp();
+        if (AppFlavorConfig.isCitizen) {
+          try {
+            await Firebase.initializeApp();
+          } catch (_) {
+            await Firebase.initializeApp(options: SmartWasteFirebaseOptions.currentPlatform);
+          }
+        } else {
+          await Firebase.initializeApp(options: SmartWasteFirebaseOptions.currentPlatform);
+        }
+      }
+    } on FirebaseException catch (e) {
+      if (e.code != 'duplicate-app') {
+        throw Exception('Firebase is not configured for this build.');
       }
     } catch (_) {
       throw Exception('Firebase is not configured for this build.');
+    }
+  }
+
+  /// Pre-warms shared Firebase Core (`smartwaste-98f9a`) across Citizen, Worker, and Admin flavors.
+  Future<void> warmFirebase() async {
+    if (AppConfig.useLocalBackend) return;
+    try {
+      await _ensureFirebase();
+    } catch (_) {
+      // Non-fatal during startup so offline session viewing continues smoothly.
     }
   }
 
@@ -82,7 +106,15 @@ class AuthController extends ChangeNotifier {
     if (rawUser != null && rawUser.isNotEmpty) {
       try {
         final decoded = jsonDecode(rawUser) as Map<String, dynamic>;
-        _user = User.fromJson(decoded);
+        final restored = User.fromJson(decoded);
+        if (restored.role != AppFlavorConfig.expectedRole) {
+          _user = null;
+          _token = null;
+          _adminCsrf = null;
+          await _storage.clearAuthOnly();
+        } else {
+          _user = restored;
+        }
       } catch (_) {
         _user = null;
         await _storage.setUserJson(null);
@@ -464,6 +496,24 @@ class AuthController extends ChangeNotifier {
   }
 
   Future<void> _persistSession(AuthResponse response, {required bool isAdmin}) async {
+    final userRole = response.user.role;
+    if (userRole != AppFlavorConfig.expectedRole) {
+      final expectedLabel = switch (AppFlavorConfig.current) {
+        AppFlavor.citizen => 'Citizen',
+        AppFlavor.worker => 'Worker',
+        AppFlavor.admin => 'Admin',
+      };
+      final actualLabel = switch (userRole) {
+        'worker' => 'SmartWaste Worker',
+        'admin' => 'SmartWaste Admin',
+        _ => 'SmartWaste Citizen',
+      };
+      await clearLocalSession();
+      throw Exception(
+        'This account is not a $expectedLabel account. Please sign in using the $actualLabel app.',
+      );
+    }
+
     _user = response.user;
     if (isAdmin) {
       _token = null;

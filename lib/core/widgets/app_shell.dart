@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
 
+import '../../app/app_flavor.dart';
 import '../../app/app_theme.dart';
 import '../../app/theme_controller.dart';
 import '../../features/auth/auth_controller.dart';
@@ -12,7 +14,7 @@ import '../storage/app_storage.dart';
 import 'civic_ui.dart';
 import 'nature_logo.dart';
 
-/// Shared application shell with sticky top bar, drawer, and role-aware floating bottom navigation.
+/// Redesigned role-dedicated app shell with flavor logo, top live beacon, drawer, and floating dock.
 class AppShell extends StatefulWidget {
   const AppShell({super.key, required this.child});
 
@@ -46,29 +48,87 @@ class _AppShellState extends State<AppShell> {
     }
   }
 
-  List<_BottomNavTarget> _bottomItemsForRole(String? role) {
-    if (role == 'admin') {
-      return const [
-        _BottomNavTarget(label: 'Command', path: '/admin-panel', icon: Icons.shield_outlined, activeIcon: Icons.shield_rounded),
-        _BottomNavTarget(label: 'Live Map', path: '/admin-live-map', icon: Icons.map_outlined, activeIcon: Icons.map_rounded),
-        _BottomNavTarget(label: 'Ops', path: '/admin-ops', icon: Icons.assignment_ind_outlined, activeIcon: Icons.assignment_ind_rounded),
-        _BottomNavTarget(label: 'More', path: '/admin-more', icon: Icons.grid_view_outlined, activeIcon: Icons.grid_view_rounded),
-      ];
-    }
-    if (role == 'worker') {
-      return const [
-        _BottomNavTarget(label: 'Cockpit', path: '/dashboard', icon: Icons.dashboard_outlined, activeIcon: Icons.dashboard_rounded),
-        _BottomNavTarget(label: 'Routes', path: '/tickets', icon: Icons.route_outlined, activeIcon: Icons.route_rounded),
-        _BottomNavTarget(label: 'Leaves', path: '/worker-leaves', icon: Icons.event_available_outlined, activeIcon: Icons.event_available_rounded),
-        _BottomNavTarget(label: 'Profile', path: '/profile', icon: Icons.person_outline_rounded, activeIcon: Icons.person_rounded),
-      ];
-    }
-    return const [
-      _BottomNavTarget(label: 'Overview', path: '/dashboard', icon: Icons.home_outlined, activeIcon: Icons.home_rounded),
-      _BottomNavTarget(label: 'Reports', path: '/tickets', icon: Icons.receipt_long_outlined, activeIcon: Icons.receipt_long_rounded),
-      _BottomNavTarget(label: 'Hire', path: '/hire-worker', icon: Icons.handyman_outlined, activeIcon: Icons.handyman_rounded),
-      _BottomNavTarget(label: 'Profile', path: '/profile', icon: Icons.person_outline_rounded, activeIcon: Icons.person_rounded),
-    ];
+  List<_BottomNavTarget> _bottomItemsForFlavor() {
+    return switch (AppFlavorConfig.current) {
+      AppFlavor.admin => const [
+          _BottomNavTarget(
+            label: 'Command',
+            path: '/admin-panel',
+            icon: Icons.shield_outlined,
+            activeIcon: Icons.shield_rounded,
+          ),
+          _BottomNavTarget(
+            label: 'Live Map',
+            path: '/admin-live-map',
+            icon: Icons.map_outlined,
+            activeIcon: Icons.map_rounded,
+          ),
+          _BottomNavTarget(
+            label: 'Ops',
+            path: '/admin-ops',
+            icon: Icons.assignment_ind_outlined,
+            activeIcon: Icons.assignment_ind_rounded,
+          ),
+          _BottomNavTarget(
+            label: 'More',
+            path: '/admin-more',
+            icon: Icons.grid_view_outlined,
+            activeIcon: Icons.grid_view_rounded,
+          ),
+        ],
+      AppFlavor.worker => const [
+          _BottomNavTarget(
+            label: 'Cockpit',
+            path: '/dashboard',
+            icon: Icons.speed_outlined,
+            activeIcon: Icons.speed_rounded,
+          ),
+          _BottomNavTarget(
+            label: 'Routes',
+            path: '/tickets',
+            icon: Icons.route_outlined,
+            activeIcon: Icons.route_rounded,
+          ),
+          _BottomNavTarget(
+            label: 'Hired',
+            path: '/hire-worker',
+            icon: Icons.handyman_outlined,
+            activeIcon: Icons.handyman_rounded,
+          ),
+          _BottomNavTarget(
+            label: 'Leaves',
+            path: '/worker-leaves',
+            icon: Icons.event_available_outlined,
+            activeIcon: Icons.event_available_rounded,
+          ),
+        ],
+      AppFlavor.citizen => const [
+          _BottomNavTarget(
+            label: 'Overview',
+            path: '/dashboard',
+            icon: Icons.home_outlined,
+            activeIcon: Icons.home_rounded,
+          ),
+          _BottomNavTarget(
+            label: 'Reports',
+            path: '/tickets',
+            icon: Icons.receipt_long_outlined,
+            activeIcon: Icons.receipt_long_rounded,
+          ),
+          _BottomNavTarget(
+            label: 'Hire',
+            path: '/hire-worker',
+            icon: Icons.handyman_outlined,
+            activeIcon: Icons.handyman_rounded,
+          ),
+          _BottomNavTarget(
+            label: 'Profile',
+            path: '/profile',
+            icon: Icons.person_outline_rounded,
+            activeIcon: Icons.person_rounded,
+          ),
+        ],
+    };
   }
 
   int _activeIndex(List<_BottomNavTarget> items, String location) {
@@ -77,17 +137,22 @@ class _AppShellState extends State<AppShell> {
         return i;
       }
     }
-    if (location.startsWith('/admin-panel/users') ||
-        location.startsWith('/admin-panel/workers') ||
-        location.startsWith('/admin-leaves') ||
-        location.startsWith('/hire-worker')) {
-      return 2;
-    }
-    if (location.startsWith('/admin-activity') ||
-        location.startsWith('/broadcast-desk') ||
-        location.startsWith('/admin-reports') ||
-        location.startsWith('/settings')) {
-      return 3;
+    if (AppFlavorConfig.isAdmin) {
+      if (location.startsWith('/admin-panel/users') ||
+          location.startsWith('/admin-panel/workers') ||
+          location.startsWith('/admin-leaves') ||
+          location.startsWith('/hire-worker') ||
+          location.startsWith('/tickets')) {
+        return 2;
+      }
+      if (location.startsWith('/admin-activity') ||
+          location.startsWith('/broadcast-desk') ||
+          location.startsWith('/admin-reports') ||
+          location.startsWith('/settings') ||
+          location.startsWith('/profile') ||
+          location.startsWith('/help')) {
+        return 3;
+      }
     }
     return 0;
   }
@@ -100,21 +165,28 @@ class _AppShellState extends State<AppShell> {
     final user = auth.currentUser;
     final notificationsEnabled = context.watch<AppStorage>().getNotificationsEnabled();
     final location = GoRouterState.of(context).matchedLocation;
-    final bottomItems = _bottomItemsForRole(user?.role);
+    final bottomItems = _bottomItemsForFlavor();
     final activeIdx = _activeIndex(bottomItems, location);
+    final isDark = Theme.of(context).brightness == Brightness.dark;
 
     return Scaffold(
       appBar: AppBar(
-        titleSpacing: 8,
+        titleSpacing: 6,
         title: Row(
           children: [
-            const NatureLogo(size: 30),
+            const NatureLogo(size: 32),
             const SizedBox(width: 10),
-            const Text('Smart Waste'),
-            if (user?.role == 'worker') ...[
-              const SizedBox(width: 8),
+            Flexible(
+              child: Text(
+                AppFlavorConfig.shortBrandTitle,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w800),
+              ),
+            ),
+            const SizedBox(width: 8),
+            if (AppFlavorConfig.isWorker)
               Container(
-                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
                 decoration: BoxDecoration(
                   color: duty.online ? p.successSoft : p.subtleCard,
                   borderRadius: BorderRadius.circular(999),
@@ -142,21 +214,31 @@ class _AppShellState extends State<AppShell> {
                     ),
                   ],
                 ),
-              ),
-            ] else if (user?.role == 'admin') ...[
-              const SizedBox(width: 8),
+              )
+            else if (AppFlavorConfig.isAdmin)
               Container(
-                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
                 decoration: BoxDecoration(
                   color: p.primarySoft,
                   borderRadius: BorderRadius.circular(999),
+                  border: Border.all(color: p.primary.withValues(alpha: 0.35)),
                 ),
-                child: Text(
-                  'Admin',
-                  style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: p.primary),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Container(
+                      width: 7,
+                      height: 7,
+                      decoration: BoxDecoration(color: p.brand, shape: BoxShape.circle),
+                    ),
+                    const SizedBox(width: 5),
+                    Text(
+                      'Live',
+                      style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: p.primary),
+                    ),
+                  ],
                 ),
               ),
-            ],
           ],
         ),
         actions: [
@@ -178,24 +260,37 @@ class _AppShellState extends State<AppShell> {
           IconButton(
             tooltip: 'Toggle theme',
             onPressed: () => context.read<ThemeController>().toggle(),
-            icon: Icon(
-              Theme.of(context).brightness == Brightness.dark
-                  ? Icons.light_mode_outlined
-                  : Icons.dark_mode_outlined,
+            icon: Icon(isDark ? Icons.light_mode_outlined : Icons.dark_mode_outlined),
+          ),
+          if (!AppFlavorConfig.isCitizen)
+            Padding(
+              padding: const EdgeInsets.only(right: 10),
+              child: InkWell(
+                borderRadius: BorderRadius.circular(999),
+                onTap: () => context.go('/profile'),
+                child: CircleAvatar(
+                  radius: 16,
+                  backgroundColor: p.primarySoft,
+                  child: Text(
+                    user?.initials ?? 'SW',
+                    style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w800, color: p.primary),
+                  ),
+                ),
+              ),
+            )
+          else
+            IconButton(
+              tooltip: 'Help & FAQ',
+              onPressed: () => context.go('/help'),
+              icon: const Icon(Icons.help_outline_rounded),
             ),
-          ),
-          IconButton(
-            tooltip: 'Help & FAQ',
-            onPressed: () => context.go('/help'),
-            icon: const Icon(Icons.help_outline_rounded),
-          ),
         ],
       ),
       drawer: _AppDrawer(user: user),
       body: SafeArea(
         bottom: false,
         child: Padding(
-          padding: const EdgeInsets.only(bottom: 84),
+          padding: const EdgeInsets.only(bottom: 86),
           child: widget.child,
         ),
       ),
@@ -204,18 +299,16 @@ class _AppShellState extends State<AppShell> {
         child: Padding(
           padding: const EdgeInsets.fromLTRB(14, 0, 14, 10),
           child: Container(
-            height: 64,
+            height: 66,
             decoration: BoxDecoration(
-              color: p.card,
+              color: isDark ? p.card.withValues(alpha: 0.96) : p.card.withValues(alpha: 0.98),
               borderRadius: BorderRadius.circular(AppTheme.navRadius),
-              border: Border.all(color: p.border),
+              border: Border.all(color: p.border.withValues(alpha: 0.9)),
               boxShadow: [
                 BoxShadow(
-                  color: Colors.black.withValues(
-                    alpha: Theme.of(context).brightness == Brightness.dark ? 0.35 : 0.08,
-                  ),
-                  blurRadius: 20,
-                  offset: const Offset(0, 6),
+                  color: Colors.black.withValues(alpha: isDark ? 0.42 : 0.09),
+                  blurRadius: 24,
+                  offset: const Offset(0, 8),
                 ),
               ],
             ),
@@ -226,12 +319,20 @@ class _AppShellState extends State<AppShell> {
                 return Expanded(
                   child: InkWell(
                     borderRadius: BorderRadius.circular(AppTheme.navRadius),
-                    onTap: () => context.go(item.path),
+                    onTap: () {
+                      HapticFeedback.selectionClick();
+                      context.go(item.path);
+                    },
                     child: Column(
                       mainAxisAlignment: MainAxisAlignment.center,
                       children: [
-                        Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 4),
+                        AnimatedContainer(
+                          duration: const Duration(milliseconds: 180),
+                          curve: Curves.easeOutCubic,
+                          padding: EdgeInsets.symmetric(
+                            horizontal: active ? 16 : 10,
+                            vertical: 5,
+                          ),
                           decoration: BoxDecoration(
                             color: active ? p.primarySoft : Colors.transparent,
                             borderRadius: BorderRadius.circular(999),
@@ -249,7 +350,7 @@ class _AppShellState extends State<AppShell> {
                           overflow: TextOverflow.ellipsis,
                           style: TextStyle(
                             fontSize: 11,
-                            fontWeight: active ? FontWeight.w700 : FontWeight.w500,
+                            fontWeight: active ? FontWeight.w800 : FontWeight.w500,
                             color: active ? p.primary : p.mutedFg,
                           ),
                         ),
@@ -288,12 +389,12 @@ class _AppDrawer extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final p = AppTheme.paletteOf(context);
-    final role = user?.role;
     final auth = context.read<AuthController>();
     final duty = context.read<WorkerDutyController>();
+    final flavor = AppFlavorConfig.current;
 
     final items = <_DrawerNavItem>[
-      if (role == 'admin') ...[
+      if (flavor == AppFlavor.admin) ...[
         const _DrawerNavItem(label: 'Command Center', path: '/admin-panel', icon: Icons.shield_outlined),
         const _DrawerNavItem(label: 'Live Worker Map', path: '/admin-live-map', icon: Icons.map_outlined),
         const _DrawerNavItem(label: 'Leave Approvals', path: '/admin-leaves', icon: Icons.event_note_outlined),
@@ -304,11 +405,12 @@ class _AppDrawer extends StatelessWidget {
         const _DrawerNavItem(label: 'Broadcast Desk', path: '/broadcast-desk', icon: Icons.campaign_outlined),
         const _DrawerNavItem(label: 'Audit Activity', path: '/admin-activity', icon: Icons.history_rounded),
         const _DrawerNavItem(label: 'All Tickets', path: '/tickets', icon: Icons.confirmation_number_outlined),
-      ] else if (role == 'worker') ...[
-        const _DrawerNavItem(label: 'Field Cockpit', path: '/dashboard', icon: Icons.dashboard_outlined),
+        const _DrawerNavItem(label: 'Profile', path: '/profile', icon: Icons.person_outline),
+      ] else if (flavor == AppFlavor.worker) ...[
+        const _DrawerNavItem(label: 'Field Cockpit', path: '/dashboard', icon: Icons.speed_outlined),
         const _DrawerNavItem(label: 'Route Queue', path: '/tickets', icon: Icons.route_outlined),
+        const _DrawerNavItem(label: 'Hired Cleanup Jobs', path: '/hire-worker', icon: Icons.handyman_outlined),
         const _DrawerNavItem(label: 'My Leaves', path: '/worker-leaves', icon: Icons.event_available_outlined),
-        const _DrawerNavItem(label: 'Hired Tasks', path: '/hire-worker', icon: Icons.handyman_outlined),
         const _DrawerNavItem(label: 'Notifications', path: '/notifications', icon: Icons.notifications_outlined),
         const _DrawerNavItem(label: 'Profile', path: '/profile', icon: Icons.person_outline),
       ] else ...[
@@ -330,49 +432,57 @@ class _AppDrawer extends StatelessWidget {
             Container(
               padding: const EdgeInsets.all(18),
               decoration: BoxDecoration(
-                color: role == 'admin' ? p.adminHeroStart : p.heroStart,
-                border: Border(bottom: BorderSide(color: p.border)),
+                gradient: AppTheme.brandHeroGradient(flavor),
               ),
               child: Row(
                 children: [
                   if (user?.profileImage != null && user!.profileImage!.isNotEmpty)
-                    ClipOval(
+                    ClipRRect(
+                      borderRadius: BorderRadius.circular(24),
                       child: SmartMediaImage(
                         source: user!.profileImage!,
-                        height: 48,
-                        width: 48,
+                        height: 50,
+                        width: 50,
                         borderRadius: 24,
                       ),
                     )
                   else
-                    CircleAvatar(
-                      radius: 24,
-                      backgroundColor: p.primary,
-                      child: Text(
-                        user?.initials ?? 'SW',
-                        style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w700),
-                      ),
-                    ),
+                    const NatureLogo(size: 50, inverted: true),
                   const SizedBox(width: 12),
                   Expanded(
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(
-                          user?.fullName ?? 'SmartWaste User',
+                          AppFlavorConfig.appTitle,
+                          style: TextStyle(
+                            fontSize: 10.5,
+                            fontWeight: FontWeight.w800,
+                            letterSpacing: 0.9,
+                            color: Colors.white.withValues(alpha: 0.78),
+                          ),
+                        ),
+                        const SizedBox(height: 2),
+                        Text(
+                          user?.fullName ?? AppFlavorConfig.appTitle,
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 15),
+                          style: const TextStyle(
+                            fontWeight: FontWeight.w800,
+                            fontSize: 15.5,
+                            color: Colors.white,
+                          ),
                         ),
                         const SizedBox(height: 2),
                         Text(
                           user?.email ?? '',
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
-                          style: TextStyle(fontSize: 12, color: p.mutedFg),
+                          style: TextStyle(
+                            fontSize: 12,
+                            color: Colors.white.withValues(alpha: 0.85),
+                          ),
                         ),
-                        const SizedBox(height: 6),
-                        StatusBadge(status: role ?? 'user'),
                       ],
                     ),
                   ),
@@ -392,6 +502,29 @@ class _AppDrawer extends StatelessWidget {
                     },
                   );
                 }).toList(),
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                decoration: BoxDecoration(
+                  color: p.subtleCard,
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(color: p.border),
+                ),
+                child: Row(
+                  children: [
+                    Icon(Icons.cloud_done_outlined, size: 16, color: p.brandInk),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        'Synced · WebPortal, MongoDB & Firebase',
+                        style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600, color: p.mutedFg),
+                      ),
+                    ),
+                  ],
+                ),
               ),
             ),
             Divider(color: p.border),

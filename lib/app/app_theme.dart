@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 
-/// Semantic color tokens matching `SmartWasteWebPortal/design.md` (Calm Civic Utility).
+import 'app_flavor.dart';
+
+/// Role-tailored design tokens matching SmartWasteWebPortal across Citizen, Worker, and Admin apps.
 @immutable
 class AppPalette extends ThemeExtension<AppPalette> {
   const AppPalette({
@@ -53,57 +55,173 @@ class AppPalette extends ThemeExtension<AppPalette> {
   final Color border;
   final Color input;
 
-  static const light = AppPalette(
-    bg: Color(0xFFF6F7F9),
+  static const light = _citizenLight;
+  static const dark = _citizenDark;
+
+  static const _citizenLight = AppPalette(
+    bg: Color(0xFFF5F7FA),
     card: Color(0xFFFFFFFF),
-    subtleCard: Color(0xFFEFF1F4),
-    fg: Color(0xFF16181C),
-    mutedFg: Color(0xFF62666D),
+    subtleCard: Color(0xFFEEF2F6),
+    fg: Color(0xFF0F172A),
+    mutedFg: Color(0xFF5B6472),
     primary: Color(0xFF006EDC),
     primarySoft: Color(0xFFE7F1FE),
-    brand: Color(0xFF45BA50),
-    brandInk: Color(0xFF00791B),
-    brandSoft: Color(0xFFE5F5E7),
-    success: Color(0xFF33A340),
-    successInk: Color(0xFF107823),
-    successSoft: Color(0xFFE6F5E8),
+    brand: Color(0xFF10B981),
+    brandInk: Color(0xFF065F46),
+    brandSoft: Color(0xFFD1FAE5),
+    success: Color(0xFF059669),
+    successInk: Color(0xFF065F46),
+    successSoft: Color(0xFFD1FAE5),
     warning: Color(0xFFE38F00),
     warningInk: Color(0xFF945000),
     warningSoft: Color(0xFFFFF4DE),
     danger: Color(0xFFEA3C3F),
     dangerInk: Color(0xFFBE222A),
     dangerSoft: Color(0xFFFDECEE),
-    heroStart: Color(0xFFE5F5E7),
+    heroStart: Color(0xFFE6F7F0),
     adminHeroStart: Color(0xFFE7F1FE),
-    border: Color(0xFFD1D4DA),
-    input: Color(0xFFC7CBD0),
+    border: Color(0xFFD7DCE3),
+    input: Color(0xFFC5CCD6),
   );
 
-  static const dark = AppPalette(
-    bg: Color(0xFF090A0D),
-    card: Color(0xFF121417),
-    subtleCard: Color(0xFF1A1D22),
-    fg: Color(0xFFF0F2F4),
-    mutedFg: Color(0xFF9A9FA6),
-    primary: Color(0xFF348FF9),
+  static const _citizenDark = AppPalette(
+    bg: Color(0xFF090B0E),
+    card: Color(0xFF12151A),
+    subtleCard: Color(0xFF1A1E25),
+    fg: Color(0xFFF1F5F9),
+    mutedFg: Color(0xFF94A3B8),
+    primary: Color(0xFF3B82F6),
     primarySoft: Color(0xFF12233B),
-    brand: Color(0xFF5ACE63),
-    brandInk: Color(0xFF5ACE63),
-    brandSoft: Color(0xFF132618),
-    success: Color(0xFF45BA50),
-    successInk: Color(0xFF5ACE63),
-    successSoft: Color(0xFF132618),
+    brand: Color(0xFF34D399),
+    brandInk: Color(0xFF34D399),
+    brandSoft: Color(0xFF0E2920),
+    success: Color(0xFF10B981),
+    successInk: Color(0xFF34D399),
+    successSoft: Color(0xFF0E2920),
     warning: Color(0xFFF5AE39),
     warningInk: Color(0xFFF5AE39),
     warningSoft: Color(0xFF2B2110),
     danger: Color(0xFFFF645F),
     dangerInk: Color(0xFFFF645F),
     dangerSoft: Color(0xFF2E1517),
-    heroStart: Color(0xFF132618),
+    heroStart: Color(0xFF0E2920),
     adminHeroStart: Color(0xFF121E32),
-    border: Color(0xFF262A32),
-    input: Color(0xFF303640),
+    border: Color(0xFF252A34),
+    input: Color(0xFF313844),
   );
+
+  static const _workerLight = AppPalette(
+    bg: Color(0xFFF3F7F6),
+    card: Color(0xFFFFFFFF),
+    subtleCard: Color(0xFFE9F0EF),
+    fg: Color(0xFF0F172A),
+    mutedFg: Color(0xFF52606D),
+    primary: Color(0xFF0D9488),
+    primarySoft: Color(0xFFCCFBF1),
+    brand: Color(0xFF059669),
+    brandInk: Color(0xFF065F46),
+    brandSoft: Color(0xFFD1FAE5),
+    success: Color(0xFF10B981),
+    successInk: Color(0xFF065F46),
+    successSoft: Color(0xFFD1FAE5),
+    warning: Color(0xFFD97706),
+    warningInk: Color(0xFF92400E),
+    warningSoft: Color(0xFFFEF3C7),
+    danger: Color(0xFFDC2626),
+    dangerInk: Color(0xFF991B1B),
+    dangerSoft: Color(0xFFFEE2E2),
+    heroStart: Color(0xFFE0F2F1),
+    adminHeroStart: Color(0xFFE0F2FE),
+    border: Color(0xFFD0DCDA),
+    input: Color(0xFFBFCED0),
+  );
+
+  static const _workerDark = AppPalette(
+    bg: Color(0xFF080C0C),
+    card: Color(0xFF101717),
+    subtleCard: Color(0xFF172121),
+    fg: Color(0xFFF0FDFA),
+    mutedFg: Color(0xFF94A3B8),
+    primary: Color(0xFF2DD4BF),
+    primarySoft: Color(0xFF0D2E2C),
+    brand: Color(0xFF34D399),
+    brandInk: Color(0xFF34D399),
+    brandSoft: Color(0xFF0E2920),
+    success: Color(0xFF10B981),
+    successInk: Color(0xFF34D399),
+    successSoft: Color(0xFF0E2920),
+    warning: Color(0xFFFBBF24),
+    warningInk: Color(0xFFFBBF24),
+    warningSoft: Color(0xFF2B2110),
+    danger: Color(0xFFF87171),
+    dangerInk: Color(0xFFF87171),
+    dangerSoft: Color(0xFF2E1517),
+    heroStart: Color(0xFF0D2624),
+    adminHeroStart: Color(0xFF121E32),
+    border: Color(0xFF233030),
+    input: Color(0xFF2E3D3D),
+  );
+
+  static const _adminLight = AppPalette(
+    bg: Color(0xFFF4F6FA),
+    card: Color(0xFFFFFFFF),
+    subtleCard: Color(0xFFEBEEF5),
+    fg: Color(0xFF0B1324),
+    mutedFg: Color(0xFF566173),
+    primary: Color(0xFF006EDC),
+    primarySoft: Color(0xFFE0ECFF),
+    brand: Color(0xFF0EA5E9),
+    brandInk: Color(0xFF0369A1),
+    brandSoft: Color(0xFFE0F2FE),
+    success: Color(0xFF10B981),
+    successInk: Color(0xFF065F46),
+    successSoft: Color(0xFFD1FAE5),
+    warning: Color(0xFFE38F00),
+    warningInk: Color(0xFF945000),
+    warningSoft: Color(0xFFFFF4DE),
+    danger: Color(0xFFE11D48),
+    dangerInk: Color(0xFF9F1239),
+    dangerSoft: Color(0xFFFFE4E6),
+    heroStart: Color(0xFFE0ECFF),
+    adminHeroStart: Color(0xFFE4EDFF),
+    border: Color(0xFFD4DBE6),
+    input: Color(0xFFC2CBD9),
+  );
+
+  static const _adminDark = AppPalette(
+    bg: Color(0xFF080B12),
+    card: Color(0xFF101521),
+    subtleCard: Color(0xFF171E2E),
+    fg: Color(0xFFF1F5F9),
+    mutedFg: Color(0xFF94A3B8),
+    primary: Color(0xFF60A5FA),
+    primarySoft: Color(0xFF142544),
+    brand: Color(0xFF38BDF8),
+    brandInk: Color(0xFF38BDF8),
+    brandSoft: Color(0xFF0F293A),
+    success: Color(0xFF34D399),
+    successInk: Color(0xFF34D399),
+    successSoft: Color(0xFF0E2920),
+    warning: Color(0xFFF5AE39),
+    warningInk: Color(0xFFF5AE39),
+    warningSoft: Color(0xFF2B2110),
+    danger: Color(0xFFFB7185),
+    dangerInk: Color(0xFFFB7185),
+    dangerSoft: Color(0xFF2E1517),
+    heroStart: Color(0xFF10203B),
+    adminHeroStart: Color(0xFF0D182E),
+    border: Color(0xFF232C40),
+    input: Color(0xFF2E3A54),
+  );
+
+  static AppPalette forFlavor(AppFlavor flavor, Brightness brightness) {
+    final isDark = brightness == Brightness.dark;
+    return switch (flavor) {
+      AppFlavor.citizen => isDark ? _citizenDark : _citizenLight,
+      AppFlavor.worker => isDark ? _workerDark : _workerLight,
+      AppFlavor.admin => isDark ? _adminDark : _adminLight,
+    };
+  }
 
   @override
   AppPalette copyWith({
@@ -213,8 +331,31 @@ class AppTheme {
     );
   }
 
-  static ThemeData get light => _buildTheme(Brightness.light, AppPalette.light);
-  static ThemeData get dark => _buildTheme(Brightness.dark, AppPalette.dark);
+  static ThemeData get light =>
+      _buildTheme(Brightness.light, AppPalette.forFlavor(AppFlavorConfig.current, Brightness.light));
+  static ThemeData get dark =>
+      _buildTheme(Brightness.dark, AppPalette.forFlavor(AppFlavorConfig.current, Brightness.dark));
+
+  /// Rich role-branded signature gradient used on splash screens, auth banners, and hero headers.
+  static LinearGradient brandHeroGradient(AppFlavor flavor) {
+    return switch (flavor) {
+      AppFlavor.citizen => const LinearGradient(
+          colors: [Color(0xFF064E3B), Color(0xFF059669), Color(0xFF10B981)],
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+        ),
+      AppFlavor.worker => const LinearGradient(
+          colors: [Color(0xFF0F172A), Color(0xFF115E59), Color(0xFF0D9488)],
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+        ),
+      AppFlavor.admin => const LinearGradient(
+          colors: [Color(0xFF090D16), Color(0xFF0F3D7A), Color(0xFF006EDC)],
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+        ),
+    };
+  }
 
   static ThemeData _buildTheme(Brightness brightness, AppPalette p) {
     final scheme = ColorScheme(

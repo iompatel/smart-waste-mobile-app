@@ -132,11 +132,21 @@ class SurfaceCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final p = AppTheme.paletteOf(context);
+    final isLight = Theme.of(context).brightness == Brightness.light;
     final box = Ink(
       decoration: BoxDecoration(
         color: color ?? p.card,
         borderRadius: BorderRadius.circular(radius),
-        border: Border.all(color: borderColor ?? p.border.withValues(alpha: 0.85)),
+        border: Border.all(color: borderColor ?? p.border.withValues(alpha: 0.88)),
+        boxShadow: isLight && color == null
+            ? [
+                BoxShadow(
+                  color: const Color(0xFF0F172A).withValues(alpha: 0.035),
+                  blurRadius: 14,
+                  offset: const Offset(0, 4),
+                ),
+              ]
+            : null,
       ),
       child: Padding(padding: padding, child: child),
     );
@@ -271,6 +281,8 @@ class ScoreRing extends StatelessWidget {
     this.size = 76,
     this.strokeWidth = 8,
     this.color,
+    this.trackColor,
+    this.textColor,
   });
 
   final double percent;
@@ -278,6 +290,8 @@ class ScoreRing extends StatelessWidget {
   final double size;
   final double strokeWidth;
   final Color? color;
+  final Color? trackColor;
+  final Color? textColor;
 
   @override
   Widget build(BuildContext context) {
@@ -293,7 +307,7 @@ class ScoreRing extends StatelessWidget {
             size: Size.square(size),
             painter: _ScoreRingPainter(
               progress: percent.clamp(0.0, 1.0),
-              trackColor: p.border.withValues(alpha: 0.45),
+              trackColor: trackColor ?? p.border.withValues(alpha: 0.45),
               activeColor: activeColor,
               strokeWidth: strokeWidth,
             ),
@@ -303,7 +317,7 @@ class ScoreRing extends StatelessWidget {
             style: TextStyle(
               fontSize: size * 0.21,
               fontWeight: FontWeight.w800,
-              color: p.fg,
+              color: textColor ?? p.fg,
             ),
           ),
         ],
