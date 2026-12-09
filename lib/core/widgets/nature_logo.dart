@@ -3,6 +3,7 @@ import 'dart:math';
 import 'package:flutter/material.dart';
 
 import '../../app/app_flavor.dart';
+import '../../app/app_theme.dart';
 
 /// Displays each separate SmartWaste app's custom-generated premium logo emblem inside
 /// an Apple/Linear-grade squircle frame, with a painted civic-leaf fallback for environments without assets.

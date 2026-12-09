@@ -833,12 +833,12 @@ class _WorkerCockpitBody extends StatelessWidget {
                         icon: const Icon(Icons.directions_rounded, size: 18),
                         label: const Text('Go'),
                       ),
-                      if (nextJob.citizen?.mobile.isNotEmpty ?? false) ...[
+                      if (nextJob.requester?.mobile.isNotEmpty ?? false) ...[
                         const SizedBox(width: 6),
                         IconButton.outlined(
                           tooltip: 'Call Resident',
                           onPressed: () => launchUrl(
-                            Uri(scheme: 'tel', path: nextJob.citizen!.mobile),
+                            Uri(scheme: 'tel', path: nextJob.requester!.mobile),
                           ),
                           icon: Icon(Icons.call_rounded, size: 18, color: p.primary),
                         ),
