@@ -197,8 +197,12 @@ class AuthController extends ChangeNotifier {
   }) async {
     final gwUser = gatewayUsername?.trim() ?? '';
     final gwPass = gatewayPassword ?? '';
-    if (gwUser.isNotEmpty || gwPass.isNotEmpty) {
-      final encoded = base64Encode(utf8.encode('$gwUser:$gwPass'));
+    if (gwPass.isNotEmpty) {
+      final effectiveUser = gwUser.isNotEmpty ? gwUser : 'admin';
+      final encoded = base64Encode(utf8.encode('$effectiveUser:$gwPass'));
+      await _storage.setAdminGatewayAuth('Basic $encoded');
+    } else if (gwUser.isNotEmpty) {
+      final encoded = base64Encode(utf8.encode('$gwUser:'));
       await _storage.setAdminGatewayAuth('Basic $encoded');
     }
 
@@ -210,8 +214,8 @@ class AuthController extends ChangeNotifier {
       await _persistSession(response, isAdmin: true);
       notifyListeners();
     } on ApiException catch (e) {
-      if (e.statusCode == 401 &&
-          e.message.toLowerCase().contains('gateway')) {
+      if (e.code == 'GATEWAY_AUTH_REQUIRED' ||
+          (e.statusCode == 401 && e.message.toLowerCase().contains('gateway'))) {
         await _storage.setAdminGatewayAuth(null);
       }
       rethrow;
@@ -222,7 +226,19 @@ class AuthController extends ChangeNotifier {
     await _ensureFirebase();
 
     final googleSignIn = GoogleSignIn();
-    final account = await googleSignIn.signIn();
+    final GoogleSignInAccount? account;
+    try {
+      account = await googleSignIn.signIn();
+    } catch (e) {
+      final raw = e.toString();
+      if (raw.contains('ApiException: 10') ||
+          (raw.contains('sign_in_failed') && raw.contains(': 10'))) {
+        throw Exception(
+          'Google Sign-In is not authorized for this APK signing certificate (SHA-1 mismatch). Sign in or sign up with Email & Password instead.',
+        );
+      }
+      rethrow;
+    }
     if (account == null) {
       return;
     }
