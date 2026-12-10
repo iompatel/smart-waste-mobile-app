@@ -1,5 +1,9 @@
+import 'dart:convert';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
 import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -18,6 +22,7 @@ import 'package:smart_waste_mobile/models/ticket_tracking.dart';
 import 'package:smart_waste_mobile/models/user.dart';
 import 'package:smart_waste_mobile/models/worker_location.dart';
 import 'package:smart_waste_mobile/services/api_client.dart';
+import 'package:smart_waste_mobile/services/api_exception.dart';
 import 'package:smart_waste_mobile/services/auth_api.dart';
 import 'package:smart_waste_mobile/services/portal_api.dart';
 
@@ -194,5 +199,88 @@ void main() {
 
     AppFlavorConfig.setCurrent(AppFlavor.citizen);
     duty.dispose();
+  });
+
+  test('Admin gateway 401 challenge, default admin Basic user, and cookie/CSRF flow', () async {
+    SharedPreferences.setMockInitialValues({});
+    AppFlavorConfig.setCurrent(AppFlavor.admin);
+    final storage = await AppStorage.create();
+
+    String? capturedBasicAuth;
+    String? capturedFollowupCookie;
+    String? capturedFollowupCsrf;
+
+    final client = MockClient((request) async {
+      if (request.url.path == '/api/auth/admin-login') {
+        final authHeader = request.headers['Authorization'];
+        if (authHeader == null || !authHeader.startsWith('Basic ')) {
+          return http.Response(
+            'Authentication required',
+            401,
+            headers: {
+              'www-authenticate': 'Basic realm="SmartWaste Admin", charset="UTF-8"',
+              'content-type': 'text/plain;charset=UTF-8',
+            },
+          );
+        }
+        capturedBasicAuth = authHeader;
+        return http.Response(
+          jsonEncode({
+            'csrfToken': 'csrf-token-123',
+            'user': {
+              'id': 1,
+              'firstName': 'City',
+              'lastName': 'Admin',
+              'gender': 'Other',
+              'mobile': '9999999999',
+              'email': 'admin@city.gov',
+              'role': 'admin',
+              'address': 'HQ',
+            },
+          }),
+          200,
+          headers: {
+            'set-cookie': '__Host-swms_admin_session=sess-abc; Path=/; HttpOnly; Secure',
+            'content-type': 'application/json',
+          },
+        );
+      }
+      if (request.url.path == '/api/dashboard/summary') {
+        capturedFollowupCookie = request.headers['Cookie'];
+        capturedFollowupCsrf = request.headers['X-Admin-CSRF'];
+        return http.Response(jsonEncode({'totalTickets': 5}), 200);
+      }
+      return http.Response('Not Found', 404);
+    });
+
+    final api = ApiClient(storage: storage, client: client);
+    final authApi = AuthApi(api: api);
+    final portalApi = PortalApi(api: api);
+    final auth = AuthController(storage: storage, authApi: authApi, portalApi: portalApi);
+
+    await expectLater(
+      () => auth.adminLogin(email: 'admin@city.gov', password: 'secret'),
+      throwsA(
+        isA<ApiException>()
+            .having((e) => e.statusCode, 'statusCode', 401)
+            .having((e) => e.code, 'code', 'GATEWAY_AUTH_REQUIRED'),
+      ),
+    );
+
+    await auth.adminLogin(
+      email: 'admin@city.gov',
+      password: 'secret',
+      gatewayUsername: '',
+      gatewayPassword: 'gw-password',
+    );
+    expect(capturedBasicAuth, 'Basic ${base64Encode(utf8.encode('admin:gw-password'))}');
+    expect(auth.isAuthenticated, isTrue);
+    expect(auth.isAdmin, isTrue);
+
+    final summary = await portalApi.getDashboardSummary();
+    expect(summary.totalTickets, 5);
+    expect(capturedFollowupCookie, '__Host-swms_admin_session=sess-abc');
+    expect(capturedFollowupCsrf, 'csrf-token-123');
+    AppFlavorConfig.setCurrent(AppFlavor.citizen);
   });
 }

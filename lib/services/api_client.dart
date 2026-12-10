@@ -24,7 +24,7 @@ class ApiClient {
   final http.Client _client;
   final LocalApiRouter? _localApiRouter;
 
-  static const Duration _requestTimeout = Duration(seconds: 35);
+  static const Duration _requestTimeout = Duration(seconds: 40);
   static const Duration _wakeTimeout = Duration(seconds: 60);
 
   String _baseUrl({bool forceAdmin = false}) {
@@ -272,8 +272,17 @@ class ApiClient {
   }
 
   bool _isSleepingBackend(http.Response response) {
-    return response.statusCode == 429 &&
-        response.headers['x-render-routing'] == 'hibernate-rate-limited';
+    if (response.statusCode == 429 &&
+        response.headers['x-render-routing'] == 'hibernate-rate-limited') {
+      return true;
+    }
+    if (response.statusCode == 502 ||
+        response.statusCode == 503 ||
+        response.statusCode == 504) {
+      final trimmed = response.body.trimLeft();
+      return trimmed.isEmpty || !trimmed.startsWith('{');
+    }
+    return false;
   }
 
   Future<void> _captureSessionCookies(http.Response response) async {
@@ -348,11 +357,24 @@ class ApiClient {
       decoded = null;
     }
     final code = decoded is Map ? decoded['code'] as String? : null;
+    final rawMessage = decoded is Map && decoded['message'] is String
+        ? decoded['message'] as String
+        : null;
+    final wwwAuth = (response.headers['www-authenticate'] ?? '').toLowerCase();
+    final isGatewayChallenge = response.statusCode == 401 &&
+        (wwwAuth.contains('basic') ||
+            bodyText.toLowerCase() == 'authentication required' ||
+            (rawMessage?.toLowerCase().contains('gateway') ?? false));
+    if (isGatewayChallenge) {
+      return ApiException(
+        'Cloudflare Admin Gateway authentication required. Enter Edge Gateway credentials.',
+        statusCode: response.statusCode,
+        code: code ?? 'GATEWAY_AUTH_REQUIRED',
+      );
+    }
     final message = _isSleepingBackend(response)
         ? 'The SmartWaste service is waking up. Please wait a few seconds and try again.'
-        : (decoded is Map && decoded['message'] is String)
-            ? decoded['message'] as String
-            : 'Request failed (HTTP ${response.statusCode}).';
+        : rawMessage ?? 'Request failed (HTTP ${response.statusCode}).';
     return ApiException(message, statusCode: response.statusCode, code: code);
   }
 

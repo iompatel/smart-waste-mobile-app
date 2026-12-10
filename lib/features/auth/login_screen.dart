@@ -90,8 +90,8 @@ class _LoginScreenState extends State<LoginScreen> {
       if (!mounted) return;
       final needsVerify = e.code == 'EMAIL_NOT_VERIFIED';
       final needsGateway = AppFlavorConfig.isAdmin &&
-          e.statusCode == 401 &&
-          e.message.toLowerCase().contains('gateway');
+          (e.code == 'GATEWAY_AUTH_REQUIRED' ||
+              (e.statusCode == 401 && e.message.toLowerCase().contains('gateway')));
       setState(() {
         _emailNeedsVerification = needsVerify;
         if (needsGateway) _showGatewayFields = true;
@@ -435,6 +435,7 @@ class _LoginScreenState extends State<LoginScreen> {
                                           controller: _gatewayUserController,
                                           decoration: const InputDecoration(
                                             labelText: 'Gateway Username (Optional)',
+                                            hintText: 'admin (default)',
                                             prefixIcon: Icon(Icons.vpn_key_outlined, size: 18),
                                           ),
                                         ),
