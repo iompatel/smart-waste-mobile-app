@@ -277,7 +277,7 @@ void main() {
     expect(auth.isAuthenticated, isTrue);
     expect(auth.isAdmin, isTrue);
 
-    final summary = await portalApi.getDashboardSummary();
+    final summary = await portalApi.getSummary();
     expect(summary.totalTickets, 5);
     expect(capturedFollowupCookie, '__Host-swms_admin_session=sess-abc');
     expect(capturedFollowupCsrf, 'csrf-token-123');
