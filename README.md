@@ -71,7 +71,9 @@ Use `--dart-define=ADMIN_API_BASE_URL=https://admin.example.com/api` when the ad
 flutter pub get
 flutter analyze
 flutter test
-flutter build apk --release
+flutter build apk --release --flavor citizen -t lib/main_citizen.dart
+flutter build apk --release --flavor worker -t lib/main_worker.dart
+flutter build apk --release --flavor admin -t lib/main_admin.dart
 ```
 
 ## 📄 License
