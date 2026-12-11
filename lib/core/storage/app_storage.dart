@@ -19,8 +19,6 @@ class AppStorage {
   static const sessionUserKey = 'swms_user';
   static const themeKey = 'swms_theme';
   static const notificationsEnabledKey = 'swms_notifications_enabled';
-  static const apiBaseOverrideKey = 'swms_api_base_override';
-  static const adminApiBaseOverrideKey = 'swms_admin_api_base_override';
   static const workerDutyKey = 'swms_worker_duty_online';
 
   String? getToken() => _prefs.getString(sessionTokenKey);
@@ -38,13 +36,6 @@ class AppStorage {
 
   String? getUserJson() => _prefs.getString(sessionUserKey);
   Future<void> setUserJson(String? userJson) => _setStringOrRemove(sessionUserKey, userJson);
-
-  String? getApiBaseOverride() => _prefs.getString(apiBaseOverrideKey);
-  Future<void> setApiBaseOverride(String? url) => _setStringOrRemove(apiBaseOverrideKey, url);
-
-  String? getAdminApiBaseOverride() => _prefs.getString(adminApiBaseOverrideKey);
-  Future<void> setAdminApiBaseOverride(String? url) =>
-      _setStringOrRemove(adminApiBaseOverrideKey, url);
 
   bool getWorkerDutyOnline() => _prefs.getBool(workerDutyKey) ?? false;
   Future<void> setWorkerDutyOnline(bool online) => _prefs.setBool(workerDutyKey, online);
