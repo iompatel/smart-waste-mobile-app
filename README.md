@@ -64,7 +64,7 @@ Set `--dart-define=USE_LOCAL_BACKEND=true` to use the offline SQLite local API r
 
 ## 📦 Build & Releases
 
-- Automated verified builds run via [build-apk.yml](.github/workflows/build-apk.yml) (`flutter analyze`, `flutter test`, and `flutter build apk --release`) and publish `SmartWasteApp-release.apk` under **GitHub Releases (`apk-latest`)** and Workflow Artifacts.
+- Automated verified builds run via [build-apk.yml](.github/workflows/build-apk.yml) (`flutter analyze`, `flutter test`, and `flutter build apk --release`) and publish `SmartWaste-Citizen-release.apk`, `SmartWaste-Worker-release.apk`, and `SmartWaste-Admin-release.apk` under **GitHub Releases (`apk-latest`)** and Workflow Artifacts.
 - Local build:
 
 ```bash
