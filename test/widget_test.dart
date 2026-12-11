@@ -36,6 +36,15 @@ void main() {
     );
   });
 
+  test('AppConfig.resolveHttpsUrl trims slashes and rejects malformed endpoints', () {
+    expect(
+      AppConfig.resolveHttpsUrl('https://staging.example.com/api///', 'fallback'),
+      'https://staging.example.com/api',
+    );
+    expect(AppConfig.resolveHttpsUrl('not a url', 'fallback'), 'fallback');
+    expect(AppConfig.resolveHttpsUrl('', 'fallback'), 'fallback');
+  });
+
   test('Portal models deserialize extended SmartWasteWebPortal fields', () {
     final user = User.fromJson({
       'id': 7,

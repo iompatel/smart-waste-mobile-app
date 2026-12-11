@@ -1,3 +1,5 @@
+import 'package:flutter/foundation.dart';
+
 /// Environment and backend endpoint configuration matching SmartWasteWebPortal.
 ///
 /// Endpoints are fixed at build time; there is no runtime override or offline backend.
@@ -10,24 +12,33 @@ class AppConfig {
   static String get apiBaseUrl {
     const defined = String.fromEnvironment('API_BASE_URL');
     if (defined.isEmpty) return defaultProductionApiUrl;
-    return defined.replaceAll(RegExp(r'/+$'), '');
+    return resolveHttpsUrl(defined, defaultProductionApiUrl);
   }
 
   /// Private Admin API base URL.
   static String get adminApiBaseUrl {
     const defined = String.fromEnvironment('ADMIN_API_BASE_URL');
     if (defined.isNotEmpty) {
-      return defined.replaceAll(RegExp(r'/+$'), '');
+      return resolveHttpsUrl(defined, defaultAdminApiUrl);
     }
 
     // A custom combined backend also serves the admin routes.
     const publicBase = String.fromEnvironment('API_BASE_URL');
     if (publicBase.isNotEmpty &&
         !publicBase.contains('smartwaste-backend-5zei.onrender.com')) {
-      return publicBase.replaceAll(RegExp(r'/+$'), '');
+      return resolveHttpsUrl(publicBase, defaultAdminApiUrl);
     }
 
     return defaultAdminApiUrl;
+  }
+
+  /// Trims trailing slashes and rejects non-HTTPS endpoints outside debug builds.
+  static String resolveHttpsUrl(String raw, String fallback) {
+    final clean = raw.trim().replaceAll(RegExp(r'/+$'), '');
+    final uri = Uri.tryParse(clean);
+    if (uri == null || uri.host.isEmpty) return fallback;
+    if (uri.scheme == 'https' || (kDebugMode && uri.scheme == 'http')) return clean;
+    return fallback;
   }
 
   static String wakeUrlFor(String baseUrl) {
