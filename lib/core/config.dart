@@ -19,12 +19,16 @@ class AppConfig {
     final trimmed = raw?.trim() ?? '';
     if (trimmed.isEmpty) return null;
     final clean = trimmed.replaceAll(RegExp(r'/+$'), '');
+    final uri = Uri.tryParse(clean);
+    if (uri == null || uri.host.isEmpty) return null;
+    // Release builds only talk HTTPS so tokens cannot be sent over plain http.
+    if (uri.scheme != 'https' && !(kDebugMode && uri.scheme == 'http')) return null;
     if (clean.endsWith('/api')) return clean;
     return '$clean/api';
   }
 
   static bool get useLocalBackend {
-    if (kIsWeb) {
+    if (kIsWeb || kReleaseMode) {
       return false;
     }
 
