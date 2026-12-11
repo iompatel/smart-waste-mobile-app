@@ -1,28 +1,24 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
-import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 
 import '../core/config.dart';
 import '../core/storage/app_storage.dart';
 import 'api_exception.dart';
-import 'local/local_api_router.dart';
 
-/// Centralized HTTP client for SmartWaste REST APIs and optional local SQLite router.
+/// Centralized HTTP client for SmartWaste REST APIs.
 class ApiClient {
   ApiClient({
     required AppStorage storage,
     http.Client? client,
-    LocalApiRouter? localApiRouter,
   })  : _storage = storage,
-        _client = client ?? http.Client(),
-        _localApiRouter = localApiRouter;
+        _client = client ?? http.Client();
 
   final AppStorage _storage;
   final http.Client _client;
-  final LocalApiRouter? _localApiRouter;
 
   static const Duration _requestTimeout = Duration(seconds: 40);
   static const Duration _wakeTimeout = Duration(seconds: 60);
@@ -48,7 +44,6 @@ class ApiClient {
   }
 
   Future<void> wakeService({bool admin = false}) async {
-    if (_localApiRouter != null) return;
     final base = admin ? AppConfig.adminApiBaseUrl : AppConfig.apiBaseUrl;
     final wakeUrl = AppConfig.wakeUrlFor(base);
     final headers = <String, String>{'Accept': 'application/json'};
@@ -70,12 +65,6 @@ class ApiClient {
     bool authenticated = true,
     bool forceAdmin = false,
   }) async {
-    final local = _localApiRouter;
-    if (local != null) {
-      final result = await local.handle('GET', path, headers: _localHeaders(authenticated));
-      return _ensureObject(result);
-    }
-
     final response = await _sendWithWake(
       method: 'GET',
       path: path,
@@ -90,12 +79,6 @@ class ApiClient {
     bool authenticated = true,
     bool forceAdmin = false,
   }) async {
-    final local = _localApiRouter;
-    if (local != null) {
-      final result = await local.handle('GET', path, headers: _localHeaders(authenticated));
-      return _ensureList(result);
-    }
-
     final response = await _sendWithWake(
       method: 'GET',
       path: path,
@@ -111,17 +94,6 @@ class ApiClient {
     bool authenticated = true,
     bool forceAdmin = false,
   }) async {
-    final local = _localApiRouter;
-    if (local != null) {
-      final result = await local.handle(
-        'POST',
-        path,
-        headers: _localHeaders(authenticated),
-        body: body,
-      );
-      return _ensureObject(result);
-    }
-
     final response = await _sendWithWake(
       method: 'POST',
       path: path,
@@ -138,17 +110,6 @@ class ApiClient {
     bool authenticated = true,
     bool forceAdmin = false,
   }) async {
-    final local = _localApiRouter;
-    if (local != null) {
-      final result = await local.handle(
-        'PUT',
-        path,
-        headers: _localHeaders(authenticated),
-        body: body,
-      );
-      return _ensureObject(result);
-    }
-
     final response = await _sendWithWake(
       method: 'PUT',
       path: path,
@@ -164,12 +125,6 @@ class ApiClient {
     bool authenticated = true,
     bool forceAdmin = false,
   }) async {
-    final local = _localApiRouter;
-    if (local != null) {
-      final result = await local.handle('DELETE', path, headers: _localHeaders(authenticated));
-      return _ensureObject(result);
-    }
-
     final response = await _sendWithWake(
       method: 'DELETE',
       path: path,
@@ -185,9 +140,6 @@ class ApiClient {
     bool forceAdmin = false,
     String accept = 'application/pdf',
   }) async {
-    if (_localApiRouter != null) {
-      throw ApiException('PDF report download requires a connected backend server.', statusCode: 400);
-    }
     final response = await _sendWithWake(
       method: 'GET',
       path: path,
@@ -220,11 +172,6 @@ class ApiClient {
     );
     final encodedBody = body == null ? null : jsonEncode(body);
 
-    http.Response executeOnce() {
-      // Never returns synchronously; wrapped in helper below.
-      throw UnimplementedError();
-    }
-
     Future<http.Response> runRequest() async {
       switch (method) {
         case 'GET':
@@ -239,13 +186,6 @@ class ApiClient {
           throw ApiException('Unsupported HTTP method: $method');
       }
     }
-
-    // Silence unused closure lint while preserving clarity.
-    assert(() {
-      // ignore: unused_local_variable
-      final _ = executeOnce;
-      return true;
-    }());
 
     try {
       var response = await runRequest();
@@ -299,17 +239,6 @@ class ApiClient {
         await _storage.setAdminCookie(rawNameValue);
       }
     }
-  }
-
-  Map<String, String> _localHeaders(bool authenticated) {
-    final headers = <String, String>{'Content-Type': 'application/json'};
-    if (authenticated) {
-      final token = _storage.getToken();
-      if (token != null && token.isNotEmpty) {
-        headers['Authorization'] = 'Bearer $token';
-      }
-    }
-    return headers;
   }
 
   Map<String, String> _buildHeaders({
@@ -405,16 +334,5 @@ class ApiClient {
       return decoded;
     }
     throw ApiException('Unexpected response format.', statusCode: response.statusCode);
-  }
-
-  Map<String, dynamic> _ensureObject(dynamic value) {
-    if (value is Map<String, dynamic>) return value;
-    if (value is Map) return value.cast<String, dynamic>();
-    throw ApiException('Unexpected response format.');
-  }
-
-  List<dynamic> _ensureList(dynamic value) {
-    if (value is List) return value;
-    throw ApiException('Unexpected response format.');
   }
 }

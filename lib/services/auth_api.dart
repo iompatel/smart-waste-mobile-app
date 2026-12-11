@@ -63,8 +63,7 @@ class AuthApi {
     return AuthResponse.fromJson(data);
   }
 
-  /// Stores a pending Firebase-verified registration on `/api/auth/signup`,
-  /// or completes local registration when `USE_LOCAL_BACKEND=true`.
+  /// Stores a pending Firebase-verified registration on `/api/auth/signup`.
   Future<Map<String, dynamic>> registerPending({
     required String idToken,
     required String firstName,
@@ -101,32 +100,6 @@ class AuthApi {
     return AuthResponse.fromJson(data);
   }
 
-  /// Local-backend direct signup fallback (`USE_LOCAL_BACKEND=true`).
-  Future<AuthResponse> signupLocal({
-    required String firstName,
-    required String lastName,
-    required String gender,
-    required String mobile,
-    required String email,
-    required String password,
-    required String address,
-  }) async {
-    final data = await _api.postJson(
-      '/auth/signup',
-      {
-        'firstName': firstName.trim(),
-        'lastName': lastName.trim(),
-        'gender': gender,
-        'mobile': mobile.trim(),
-        'email': email.trim(),
-        'password': password,
-        'address': address.trim(),
-      },
-      authenticated: false,
-    );
-    return AuthResponse.fromJson(data);
-  }
-
   Future<AuthResponse> firebaseLogin({
     required String idToken,
     String? firstName,
@@ -145,18 +118,6 @@ class AuthApi {
     if (profileImage != null && profileImage.isNotEmpty) body['profileImage'] = profileImage;
 
     final data = await _api.postJson('/auth/firebase-login', body, authenticated: false);
-    return AuthResponse.fromJson(data);
-  }
-
-  Future<AuthResponse> googleLoginLocal({
-    required String email,
-    required String displayName,
-  }) async {
-    final data = await _api.postJson(
-      '/auth/google',
-      {'email': email.trim(), 'displayName': displayName.trim()},
-      authenticated: false,
-    );
     return AuthResponse.fromJson(data);
   }
 

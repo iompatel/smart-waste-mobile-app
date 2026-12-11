@@ -27,7 +27,7 @@
 - **Calm Civic Overview:** Interactive resolution `ScoreRing`, live active pickup spotlight card, private OTP quick preview, and quick actions.
 - **Waste Reporting & Live Tracking:** Category & SLA priority chips (`High 2h` / `Medium 8h` / `Low 24h`), Photon OSM address autocomplete (`/api/locations/search`) + device GPS pin, scheduled date & slot selector, compressed evidence photo capture, 3-second live worker route tracking with 500m nearby banner, `tel:` worker call, in-ticket real-time chat, and post-completion 1–5 star ratings.
 - **Hire Dedicated Crew:** Personal cleanup bookings with scheduled dates/slots, worker assignment status, and one-tap call.
-- **Preferences:** Light, Dark, and System themes, notification controls, Help/SLA FAQ, Terms, and configurable backend endpoints.
+- **Preferences:** Light, Dark, and System themes, notification controls, and Help/SLA FAQ & Terms.
 
 ### Field Workers
 - **Operative Console Login:** Sign in using numeric Worker ID or work email (`/api/auth/worker-login`).
@@ -36,7 +36,7 @@
 - **My Leaves:** Submit Personal, Sick, Casual, Emergency, or Annual leave requests and inspect approval/rejection notes.
 
 ### Admins
-- **Protected Admin Gateway:** Connects cleanly to `https://admin.smartwaste.dpdns.org/api` (or local combined servers) with session cookies, `X-Admin-CSRF`, and optional Cloudflare Basic Auth gateway credentials.
+- **Protected Admin Gateway:** Connects cleanly to `https://admin.smartwaste.dpdns.org/api` with session cookies, `X-Admin-CSRF`, and optional Cloudflare Basic Auth gateway credentials.
 - **Command Center & Live Fleet Map:** Live online worker counter, 7-day ticket volume chart, pending ticket dispatch assignment, and 5-second polling fleet GPS map (`/api/admin/worker-locations`).
 - **Workforce, Audit & PDFs:** Approve/reject worker leaves (`/api/admin/leaves*`), manage citizens & workers with skills, download Corporation PDF Registers (`/api/admin/reports/:role`) directly into Android Downloads, send audience-targeted broadcasts, and inspect paginated audit logs (`/api/activity`).
 
@@ -52,13 +52,13 @@ By default, the app connects to the production [SmartWasteWebPortal](https://git
 | Private Admin API | `https://admin.smartwaste.dpdns.org/api` |
 | Render Wake Probe | `/ready` (`https://smartwaste-admin-backend.onrender.com/api/ready` for Admin) |
 
-Override endpoints at build time or runtime from **Settings → Portal API Endpoints**:
+Override endpoints at build time (release builds are HTTPS-only):
 
 ```bash
 flutter run --dart-define=API_BASE_URL=https://your-api.example.com/api
 ```
 
-Set `--dart-define=USE_LOCAL_BACKEND=true` to use the offline SQLite local API router.
+Use `--dart-define=ADMIN_API_BASE_URL=https://admin.example.com/api` when the admin API is hosted separately.
 
 ---
 

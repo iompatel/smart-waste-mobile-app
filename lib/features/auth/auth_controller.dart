@@ -7,7 +7,6 @@ import 'package:google_sign_in/google_sign_in.dart';
 
 import '../../app/app_flavor.dart';
 import '../../app/firebase_options.dart';
-import '../../core/config.dart';
 import '../../core/storage/app_storage.dart';
 import '../../models/user.dart';
 import '../../services/api_exception.dart';
@@ -91,7 +90,6 @@ class AuthController extends ChangeNotifier {
 
   /// Pre-warms shared Firebase Core (`smartwaste-98f9a`) across Citizen, Worker, and Admin flavors.
   Future<void> warmFirebase() async {
-    if (AppConfig.useLocalBackend) return;
     try {
       await _ensureFirebase();
     } catch (_) {
@@ -146,7 +144,7 @@ class AuthController extends ChangeNotifier {
       notifyListeners();
       return;
     } on ApiException catch (e) {
-      if (e.statusCode != 401 || AppConfig.useLocalBackend) {
+      if (e.statusCode != 401) {
         rethrow;
       }
     }
@@ -188,7 +186,7 @@ class AuthController extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// Private Admin login targeting `admin.smartwaste.dpdns.org` (or combined local API).
+  /// Private Admin login targeting `admin.smartwaste.dpdns.org`.
   Future<void> adminLogin({
     required String email,
     required String password,
@@ -264,18 +262,6 @@ class AuthController extends ChangeNotifier {
     final firstName = nameParts.isNotEmpty ? nameParts.first : 'Resident';
     final lastName = nameParts.length > 1 ? nameParts.sublist(1).join(' ') : 'User';
 
-    if (AppConfig.useLocalBackend) {
-      final email = firebaseUser.email ?? '';
-      if (email.isEmpty) throw Exception('Google sign-in failed.');
-      final response = await _authApi.googleLoginLocal(
-        email: email,
-        displayName: displayName.isEmpty ? email : displayName,
-      );
-      await _persistSession(response, isAdmin: false);
-      notifyListeners();
-      return;
-    }
-
     final response = await _authApi.firebaseLogin(
       idToken: idToken,
       firstName: firstName,
@@ -300,21 +286,6 @@ class AuthController extends ChangeNotifier {
     required String address,
   }) async {
     final cleanEmail = email.trim().toLowerCase();
-
-    if (AppConfig.useLocalBackend) {
-      final response = await _authApi.signupLocal(
-        firstName: firstName,
-        lastName: lastName,
-        gender: gender,
-        mobile: mobile,
-        email: cleanEmail,
-        password: password,
-        address: address,
-      );
-      await _persistSession(response, isAdmin: false);
-      notifyListeners();
-      return SignupResult(completed: true, email: cleanEmail);
-    }
 
     await _ensureFirebase();
     fb_auth.User? fbUser;
@@ -455,9 +426,6 @@ class AuthController extends ChangeNotifier {
     final normalized = email.trim().toLowerCase();
     if (!RegExp(r'^\S+@\S+\.\S+$').hasMatch(normalized)) {
       throw Exception('Enter a valid email address.');
-    }
-    if (AppConfig.useLocalBackend) {
-      return 'Local mode: password reset emails require Firebase backend.';
     }
     await _ensureFirebase();
     try {

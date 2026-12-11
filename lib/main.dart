@@ -7,7 +7,6 @@ import 'app/app.dart';
 import 'app/app_flavor.dart';
 import 'app/app_theme.dart';
 import 'app/theme_controller.dart';
-import 'core/config.dart';
 import 'core/services/device_location_service.dart';
 import 'core/storage/app_storage.dart';
 import 'features/auth/auth_controller.dart';
@@ -15,8 +14,6 @@ import 'features/splash/splash_screen.dart';
 import 'features/worker/worker_duty_controller.dart';
 import 'services/api_client.dart';
 import 'services/auth_api.dart';
-import 'services/local/local_api_router.dart';
-import 'services/local/local_database.dart';
 import 'services/portal_api.dart';
 
 void main() => runSmartWasteApp(AppFlavor.citizen);
@@ -36,36 +33,21 @@ class _Bootstrapper extends StatefulWidget {
 
 class _BootstrapperState extends State<_Bootstrapper> {
   late final Future<_BootstrapResult> _future = _bootstrap();
-  LocalDatabase? _localDatabase;
   WorkerDutyController? _dutyController;
 
   @override
   void dispose() {
     _dutyController?.dispose();
-    final localDatabase = _localDatabase;
-    if (localDatabase != null) {
-      unawaited(localDatabase.close());
-    }
     super.dispose();
   }
 
   Future<_BootstrapResult> _bootstrap() async {
     final storage = await AppStorage.create();
-    AppConfig.setRuntimeOverrides(
-      apiBaseUrl: storage.getApiBaseOverride(),
-      adminApiBaseUrl: storage.getAdminApiBaseOverride(),
-    );
 
     final themeController = ThemeController(storage: storage);
     await themeController.restore();
 
-    LocalApiRouter? localApiRouter;
-    if (AppConfig.useLocalBackend) {
-      _localDatabase = await LocalDatabase.open();
-      localApiRouter = LocalApiRouter(database: _localDatabase!);
-    }
-
-    final apiClient = ApiClient(storage: storage, localApiRouter: localApiRouter);
+    final apiClient = ApiClient(storage: storage);
     final authApi = AuthApi(api: apiClient);
     final portalApi = PortalApi(api: apiClient);
     final locationService = DeviceLocationService();
@@ -100,7 +82,6 @@ class _BootstrapperState extends State<_Bootstrapper> {
       locationService: locationService,
       authController: authController,
       workerDutyController: workerDutyController,
-      localDatabase: _localDatabase,
     );
   }
 
@@ -140,7 +121,6 @@ class _BootstrapperState extends State<_Bootstrapper> {
           providers: [
             Provider.value(value: result.storage),
             ChangeNotifierProvider.value(value: result.themeController),
-            Provider<LocalDatabase?>.value(value: result.localDatabase),
             Provider.value(value: result.apiClient),
             Provider.value(value: result.authApi),
             Provider.value(value: result.portalApi),
@@ -165,7 +145,6 @@ class _BootstrapResult {
     required this.locationService,
     required this.authController,
     required this.workerDutyController,
-    required this.localDatabase,
   });
 
   final AppStorage storage;
@@ -176,5 +155,4 @@ class _BootstrapResult {
   final DeviceLocationService locationService;
   final AuthController authController;
   final WorkerDutyController workerDutyController;
-  final LocalDatabase? localDatabase;
 }
